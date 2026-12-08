@@ -8,9 +8,10 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { ConfigSchema, type ImQQBotConfig } from './config.ts';
 import { bootstrapGateway } from './gateway/index.ts';
+import { createConnectionStatus } from './gateway/connection-status.ts';
 import type { DshAgentRegistry } from './session/index.ts';
 import { getProfileDir, resolveEnv } from './shared/index.ts';
-import { ensureCredentials, persistCredentialsToProfile, registerBoundCredentialRoutes } from './setup/index.ts';
+import { createSetupConfigHandlerHandoff, ensureCredentials, persistCredentialsToProfile, registerBoundCredentialRoutes } from './setup/index.ts';
 import type { Logger } from './types.ts';
 
 // ── Cordis 插件元数据 ──
@@ -24,6 +25,7 @@ export type { ImQQBotConfig } from './config.ts';
 export async function apply(ctx: Context, config: ImQQBotConfig): Promise<void> {
   const agents = (ctx as unknown as Record<string, unknown>).agents as DshAgentRegistry;
   const logger: Logger = ((ctx as unknown as Record<string, unknown>).logger as Logger) ?? console;
+  const connectionStatus = createConnectionStatus();
 
   let appId = resolveEnv(config.appId, 'QQBOT_APPID');
   let appSecret = resolveEnv(config.appSecret, 'QQBOT_SECRET');
@@ -31,12 +33,14 @@ export async function apply(ctx: Context, config: ImQQBotConfig): Promise<void> 
   // ── 凭据缺失时唤起扫码绑定 ──
   if (!appId || !appSecret) {
     logger.info('凭据未配置，启动扫码绑定...');
+    const setupConfig = { ...config };
+    const configHandlerHandoff = createSetupConfigHandlerHandoff(ctx, logger, setupConfig);
 
     // 关键：不 await 扫码结果。boot 会等 Loader 树稳定（loader.await()），
     // 无限期等待用户扫码会阻塞 Host ready——Desktop 界面无法进入、
     // Web 的 URL 延迟输出。绑定编排（路由/呈现/生命周期）在
     // ensureCredentials 的同步阶段即完成，凭据就绪后由异步链接管。
-    void ensureCredentials(ctx, { logger, config: { ...config } })
+    void ensureCredentials(ctx, { logger, config: setupConfig, connectionStatus, configHandlerHandoff })
       .then((credentials): void => {
         if (!credentials) {
           // null 包括：扫码取消、手动提交（已另行持久化）、流程失败
@@ -56,11 +60,14 @@ export async function apply(ctx: Context, config: ImQQBotConfig): Promise<void> 
         }
         logger.warn('凭据未能持久化，本次进程将使用环境变量凭据启动（重启后需重新绑定）');
         // 本 fiber 已激活（ctx 有效），直接以凭据启动网关
-        void bootstrapGateway(ctx, agents, {
+        const memoryConfig: ImQQBotConfig = {
           ...config,
           appId: credentials.appId,
           appSecret: credentials.appSecret,
-        }, logger).catch((err: unknown) => {
+        };
+        setupConfig.appId = credentials.appId;
+        setupConfig.appSecret = credentials.appSecret;
+        void bootstrapGateway(ctx, agents, memoryConfig, logger, connectionStatus, configHandlerHandoff).catch((err: unknown) => {
           logger.error(`网关启动失败: ${err instanceof Error ? err.message : String(err)}`);
         });
       })
@@ -74,9 +81,9 @@ export async function apply(ctx: Context, config: ImQQBotConfig): Promise<void> 
   }
 
   // 已绑定：注册常驻路由（状态回显 + 手动编辑/更换凭据 + 配置编辑）
-  registerBoundCredentialRoutes(ctx, logger, appId);
+  registerBoundCredentialRoutes(ctx, logger, appId, connectionStatus);
 
   const resolvedConfig: ImQQBotConfig = { ...config, appId, appSecret };
 
-  await bootstrapGateway(ctx, agents, resolvedConfig, logger);
+  await bootstrapGateway(ctx, agents, resolvedConfig, logger, connectionStatus);
 }

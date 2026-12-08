@@ -1,4 +1,5 @@
 import { MESSAGE_HANDLING_MODES, type MessageHandlingMode } from '../shared/message-handling-mode.ts';
+import { prepareExtraRoots, type HostPathStyle } from '../shared/extra-roots.ts';
 
 import type { GroupMemoryConfig, AccessControlConfig, GateConfig, MemeConfig, VoiceConfig, DrawingConfig, GreetingConfig, MediaConfig, VisionConfig, SendFileConfig } from '../config.ts';
 
@@ -45,6 +46,7 @@ const OBJECT_EDITABLE_KEYS = new Set<keyof ConfigWire>([
 
 /** Credential secrets are never included in the browser settings response. */
 export interface ConfigWire extends OptionalObjectConfigs {
+  hostPathStyle?: HostPathStyle;
   accessRevision?: string;
   appId?: string;
   requireMention?: boolean;
@@ -99,7 +101,8 @@ export function normalizeConfig(form: ConfigWire): ConfigWire {
     adminOpenids: lines(form.gate.files.adminOpenids), approvalKeywords: lines(form.gate.files.approvalKeywords) } };
   if (form.greeting) out.greeting = { ...form.greeting, greetings: lines(form.greeting.greetings) };
   if (form.drawing) out.drawing = { ...form.drawing, characterKeywords: lines(form.drawing.characterKeywords) };
-  if (form.sendFile) out.sendFile = { ...form.sendFile, extraRoots: lines(form.sendFile.extraRoots) };
+  if (form.sendFile) out.sendFile = { ...form.sendFile, extraRoots: prepareExtraRoots(form.sendFile.extraRoots, form.sendFile.extraRoots, form.hostPathStyle).roots };
+  delete out.hostPathStyle;
   return out;
 }
 
@@ -205,6 +208,7 @@ export function configDraft(baseline: ConfigWire, form: ConfigWire): ConfigDraft
       if (source[key] === undefined) continue;
       if (key !== 'voice' && key !== 'drawing') Object.assign(value, { [key]: source[key] });
     }
+    if (source.hostPathStyle !== undefined) value.hostPathStyle = source.hostPathStyle;
     if (source.voice !== undefined) {
       const { ttsApiKey: _tts, asrApiKey: _asr, ...voice } = source.voice;
       value.voice = voice;
@@ -231,6 +235,10 @@ export function parseConfigDraft(value: unknown): ConfigDraft | undefined {
     }
     for (const key of ['groupMemory', 'gate', 'meme', 'voice', 'drawing', 'greeting', 'media', 'vision', 'sendFile', 'proactiveDelivery']) {
       if (fields[key] !== undefined && (fields[key] === null || typeof fields[key] !== 'object' || Array.isArray(fields[key]))) return false;
+    }
+    if (fields.sendFile !== undefined) {
+      const roots = (fields.sendFile as Record<string, unknown>).extraRoots;
+      if (!Array.isArray(roots) || !roots.every(entry => typeof entry === 'string')) return false;
     }
     for (const key of ['textChunkLimit', 'sessionIdleTimeout', 'maxQueue', 'processingTimeoutMs', 'askTimeoutMs', 'historyLimit']) {
       if (fields[key] !== undefined && typeof fields[key] !== 'number') return false;

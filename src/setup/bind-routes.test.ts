@@ -70,10 +70,25 @@ describe('bind-rpc handler', () => {
     expect(await call(BIND_METHODS.state)).toEqual({ ok: true, value: { phase: 'waiting', url: 'https://q.qq.com/t1', issuedAt: 1 } });
   });
 
+  it('state（waiting with appId）：可以显示扫码后启动网关的状态', async () => {
+    const { call, service } = createHarness({ boundAppId: () => '102120114' });
+    service.wireState = () => ({ phase: 'waiting', url: 'https://q.qq.com/t1', issuedAt: 1 });
+    expect(await call(BIND_METHODS.state)).toEqual({ ok: true, value: { phase: 'bound', appId: '102120114' } });
+  });
+
   it('state（bound）：优先返回脱敏 appId，不触碰扫码状态机', async () => {
     const { call, service } = createHarness({ boundAppId: () => '102120114' });
     expect(await call(BIND_METHODS.state)).toEqual({ ok: true, value: { phase: 'bound', appId: '102120114' } });
     expect(service.wireState).not.toHaveBeenCalled();
+  });
+
+  it('state（bound）：带上脱敏网关连接详情', async () => {
+    const connection = { state: 'connected' as const, since: 100, ping: 23 };
+    const { call } = createHarness({ boundAppId: () => '102120114', connection: () => connection });
+    expect(await call(BIND_METHODS.state)).toEqual({
+      ok: true,
+      value: { phase: 'bound', appId: '102120114', connection },
+    });
   });
 
   it('refresh：调用 service.refresh 并返回 starting', async () => {

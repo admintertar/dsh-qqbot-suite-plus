@@ -72,4 +72,24 @@ describe('createModelOptionsProvider', () => {
       { id: 'm2', name: 'm2' },
     ]);
   });
+
+  it('保留模型目录公开的输入模态，未公开时继续标记为未知', async () => {
+    const inputModalities = ['text', 'image'] as const;
+    const provider = createModelOptionsProvider(ctxWith({
+      llm: {
+        listProviders: () => [],
+        listModels: async () => [
+          { id: 'vision', name: 'Vision', inputModalities },
+          { id: 'text-only', name: 'Text only', inputModalities: ['text'] },
+          { id: 'unknown' },
+        ],
+      },
+    }));
+
+    expect(await provider.models('p')).toEqual([
+      { id: 'vision', name: 'Vision', inputModalities: ['text', 'image'] },
+      { id: 'text-only', name: 'Text only', inputModalities: ['text'] },
+      { id: 'unknown', name: 'unknown' },
+    ]);
+  });
 });

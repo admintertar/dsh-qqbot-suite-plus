@@ -1,3 +1,5 @@
+import type { ModelCatalogProvider } from '../shared/rpc-protocol.ts';
+
 /**
  * 组合框的纯逻辑（无 React / DOM 依赖，便于单测）。
  */
@@ -13,6 +15,26 @@ export interface ComboboxOption {
   disabled?: boolean;
   /** 禁用后缀说明（如 preset broken） */
   disabledReason?: string;
+}
+
+/** 目录缺省输入模态时能力未知，显式列表（含空列表）按是否包含 image 判定。 */
+function imageInputHint(modalities: readonly string[] | undefined): string {
+  if (modalities === undefined) return '图片能力未知';
+  return modalities.includes('image') ? '支持图片' : '不支持图片';
+}
+
+export function modelCatalogOptions(providers: readonly ModelCatalogProvider[]) {
+  const chat: ComboboxOption[] = [];
+  const vision: ComboboxOption[] = [];
+  for (const provider of providers) {
+    for (const model of provider.models) {
+      const value = `${provider.id}/${model.id}`;
+      const option = { value, label: model.name, hint: value, group: provider.name };
+      chat.push(option);
+      vision.push({ ...option, hint: `${value} · ${imageInputHint(model.inputModalities)}` });
+    }
+  }
+  return { chat, vision };
 }
 
 /** 按输入过滤选项：label / value / hint 大小写不敏感包含匹配 */

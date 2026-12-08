@@ -52,11 +52,19 @@ export interface MemeLibraryStatus {
   message: string;
 }
 
+/** Input modality values exposed by the host model catalog. */
+export type ModelInputModality = 'text' | 'image';
+
 /** model.catalog 的单个提供方条目 */
 export interface ModelCatalogProvider {
   id: string;
   name: string;
-  models: Array<{ id: string; name: string }>;
+  models: Array<{
+    id: string;
+    name: string;
+    /** Accepted model inputs when disclosed. Missing means the capability is unknown. */
+    inputModalities?: ModelInputModality[];
+  }>;
 }
 
 /** model.catalog 的返回载荷：一次聚合全部提供方及其公开模型 */

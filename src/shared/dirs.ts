@@ -5,7 +5,7 @@
  * 避免各模块各自 `resolve(homedir(), '.dsh-qqbot', ...)` 造成漂移。
  */
 import { homedir } from 'node:os';
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, resolve, sep } from 'node:path';
 
 /** A dedicated data root isolates preferences and media between Host instances. */
 export function resolvePluginHome(dataDir: string | undefined, userHome: string): string {
@@ -28,7 +28,12 @@ export const PLUGIN_HOME = resolvePluginHome(process.env.QQBOT_DATA_DIR, homedir
 export function resolveAgentCwd(cwdConfig: string | undefined): string {
   const configured = cwdConfig?.trim();
   if (!configured) return resolve(PLUGIN_HOME, 'workspace');
-  if (configured === '~') return homedir();
-  if (configured.startsWith('~/')) return resolve(homedir(), `./${configured.slice(2)}`);
-  return resolve(configured);
+  return resolve(expandHomePath(configured));
+}
+
+/** Expand the home prefix without collapsing symlinks or `..` before realpath sees a send root. */
+export function expandHomePath(path: string): string {
+  if (path === '~') return homedir();
+  if (path.startsWith('~/') || (sep === '\\' && path.startsWith('~\\'))) return `${homedir()}${sep}${path.slice(2)}`;
+  return path;
 }

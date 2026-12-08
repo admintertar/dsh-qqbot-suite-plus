@@ -4,7 +4,10 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@deepseek-ai/cordis';
-import { registerPluginRpc, rpcOk, rpcFailure, type RpcMethodHandler } from './rpc-carrier.ts';
+import { createConfigRpcHandler } from './runtime/config-routes.ts';
+import { createSetupConfigHandlerHandoff } from './setup/index.ts';
+import { createRpcHandlerHandoff, registerPluginRpc, rpcOk, rpcFailure, type RpcMethodHandler } from './rpc-carrier.ts';
+import { CONFIG_METHODS, CONFIG_RPC_ENDPOINT } from './shared/rpc-protocol.ts';
 
 interface RegisteredRoute {
   path: string;
@@ -20,6 +23,7 @@ function fakeConnectionContext(): { ctx: Context; routes: Map<string, Registered
   ctx.provide('connection', {
     fetch: {
       register(route: RegisteredRoute) {
+        if (routes.has(route.path)) throw new Error(`duplicate route: ${route.path}`);
         routes.set(route.path, route);
         return async () => { routes.delete(route.path); };
       },
@@ -46,6 +50,48 @@ async function replyOf(response: Response): Promise<{ rpcId: string; result: { o
 }
 
 describe('rpc carrier', () => {
+  it('keeps one config route when setup hands off to the in-memory gateway handler', async () => {
+    const { ctx, routes } = fakeConnectionContext();
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const setupConfig = { appId: undefined as string | undefined };
+    const handoff = createSetupConfigHandlerHandoff(ctx, logger, setupConfig);
+    registerPluginRpc(ctx, CONFIG_RPC_ENDPOINT, handoff.handler);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const route = routes.get(`/api/${CONFIG_RPC_ENDPOINT}`);
+    expect(route).toBeDefined();
+    const setupResponse = await route!.fetch(envelopeRequest(CONFIG_RPC_ENDPOINT, CONFIG_METHODS.commands, {}));
+    expect(await replyOf(setupResponse)).toMatchObject({ result: { ok: true, value: { commands: [] } } });
+
+    setupConfig.appId = 'in-memory-app';
+    handoff.replace(createConfigRpcHandler(logger, {
+      currentConfig: () => setupConfig,
+      boundAppId: () => setupConfig.appId ?? null,
+      commands: () => [{ name: '/ping' }],
+    }));
+    const gatewayResponse = await route!.fetch(envelopeRequest(CONFIG_RPC_ENDPOINT, CONFIG_METHODS.commands, {}));
+
+    expect(await replyOf(gatewayResponse)).toMatchObject({ result: { ok: true, value: { commands: [{ name: '/ping' }] } } });
+    expect(routes.size).toBe(1);
+  });
+
+  it('replaces a registered handler without changing the route', async () => {
+    const { ctx, routes } = fakeConnectionContext();
+    const first: RpcMethodHandler = () => rpcOk({ phase: 'setup' });
+    const handoff = createRpcHandlerHandoff(first);
+    registerPluginRpc(ctx, 'dsh-qqbot/config', handoff.handler);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const route = routes.get('/api/dsh-qqbot/config');
+    expect(route).toBeDefined();
+    const second: RpcMethodHandler = () => rpcOk({ phase: 'gateway' });
+    handoff.replace(second);
+
+    const response = await route!.fetch(envelopeRequest('dsh-qqbot/config', 'config.get', {}));
+    expect(await replyOf(response)).toMatchObject({ result: { ok: true, value: { phase: 'gateway' } } });
+    expect(routes.size).toBe(1);
+  });
+
   it('registers one POST buffered route below /api and dispatches by envelope method', async () => {
     const { ctx, routes } = fakeConnectionContext();
     const handler: RpcMethodHandler = async (method) => method === 'demo.echo'

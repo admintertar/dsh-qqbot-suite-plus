@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comboboxRows, filterComboboxOptions, moveHighlight, type ComboboxOption } from './combobox-logic.ts';
+import { comboboxRows, filterComboboxOptions, modelCatalogOptions, moveHighlight, type ComboboxOption } from './combobox-logic.ts';
 
 const OPTIONS: ComboboxOption[] = [
   { value: 'deepseek', label: 'DeepSeek' },
@@ -8,6 +8,20 @@ const OPTIONS: ComboboxOption[] = [
 ];
 
 describe('combobox helpers', () => {
+  it('formats the visual model catalog with explicit image capability labels', () => {
+    const choices = modelCatalogOptions([{ id: 'p', name: 'Provider', models: [
+      { id: 'vision', name: 'Vision', inputModalities: ['text', 'image'] },
+      { id: 'text', name: 'Text', inputModalities: ['text'] },
+      { id: 'empty', name: 'Empty', inputModalities: [] },
+      { id: 'unknown', name: 'Unknown' },
+    ] }]);
+    expect(choices.vision.map(option => option.hint)).toEqual([
+      'p/vision · 支持图片', 'p/text · 不支持图片', 'p/empty · 不支持图片', 'p/unknown · 图片能力未知',
+    ]);
+    expect(choices.chat.map(option => option.hint)).toEqual(['p/vision', 'p/text', 'p/empty', 'p/unknown']);
+    expect(choices.vision.every(option => option.disabled !== true)).toBe(true);
+  });
+
   it('空查询返回全部；查询按 label/value/hint 匹配；无命中返回空', () => {
     expect(filterComboboxOptions(OPTIONS, '')).toHaveLength(3);
     expect(filterComboboxOptions(OPTIONS, '  ')).toHaveLength(3);

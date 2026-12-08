@@ -162,6 +162,7 @@ function syntheticContext(
   const message = {
     kind: 'group' as const,
     groupOpenid: groupId,
+    author: { id: input.senderId, name: input.senderName },
     senderId: input.senderId,
     senderName: input.senderName,
     senderIsBot: false,

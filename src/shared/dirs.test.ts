@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { resolveAgentCwd, resolvePluginHome } from './dirs.ts';
+import { expandHomePath, resolveAgentCwd, resolvePluginHome } from './dirs.ts';
 
 describe('plugin data root', () => {
   it('keeps the existing home when no separate data directory is requested', () => {
@@ -36,5 +36,17 @@ describe('legacy Agent working directory', () => {
     // `~/` 之后一律相对家目录，不会被当成绝对路径
     expect(resolveAgentCwd('~//etc')).toBe(resolve(home, 'etc'));
     expect(resolveAgentCwd('~alice/work')).toBe(resolve(process.cwd(), '~alice/work'));
+  });
+});
+
+describe('home-relative send roots', () => {
+  it('expands home-relative roots and leaves the original spelling of other roots intact', () => {
+    const home = homedir();
+    expect(expandHomePath('~')).toBe(home);
+    expect(expandHomePath('~/projects')).toBe(resolve(home, 'projects'));
+    expect(expandHomePath('~\\projects')).toBe(process.platform === 'win32' ? resolve(home, 'projects') : '~\\projects');
+    expect(expandHomePath('~alice/projects')).toBe('~alice/projects');
+    expect(expandHomePath('/alias/../photos')).toBe('/alias/../photos');
+    expect(expandHomePath('')).toBe('');
   });
 });

@@ -54,7 +54,7 @@ afterEach(() => {
 describe('bind store', () => {
   it('shares one poller across subscribers and stops with the last unsubscribe', async () => {
     vi.useFakeTimers();
-    rpc.impl = async () => bound;
+    rpc.impl = async () => ({ ok: true, value: { phase: 'bound', appId: 'bot', connection: { state: 'connected', since: 1, ping: 12 } } });
     const { rpcCall } = await import('./rpc.ts');
 
     const first = track(() => {});
@@ -65,12 +65,12 @@ describe('bind store', () => {
     expect(rpcCall).toHaveBeenCalledWith(BIND_RPC_ENDPOINT, BIND_METHODS.state, {}, 10_000, expect.any(AbortSignal));
 
     first();
-    await vi.advanceTimersByTimeAsync(30000);
-    // bound 稳定态 30s 节拍，仍恰好一次
+    await vi.advanceTimersByTimeAsync(10_000);
+    // bound 在线态 10 秒轮询，仍只有一条共享轮询链
     expect(rpcCall).toHaveBeenCalledTimes(2);
 
     second();
-    await vi.advanceTimersByTimeAsync(120000);
+    await vi.advanceTimersByTimeAsync(120_000);
     // 最后一个退订后轮询器停止
     expect(rpcCall).toHaveBeenCalledTimes(2);
     expect(getBindSnapshot()).toEqual({ state: null, gone: false, error: null });
@@ -78,7 +78,7 @@ describe('bind store', () => {
 
   it('clears the old account before remount and does not restore it on a failed first read', async () => {
     vi.useFakeTimers();
-    rpc.impl = async () => bound;
+    rpc.impl = async () => ({ ok: true, value: { phase: 'bound', appId: 'bot', connection: { state: 'connected', since: 1, ping: 12 } } });
     const stop = track(() => {});
     await vi.advanceTimersByTimeAsync(0);
     stop();
@@ -138,12 +138,12 @@ describe('bind store', () => {
 
   it('collapses the bound-phase cadence into an urgent window after recheck', async () => {
     vi.useFakeTimers();
-    rpc.impl = async () => bound;
+    rpc.impl = async () => ({ ok: true, value: { phase: 'bound', appId: 'bot', connection: { state: 'connected', since: 1, ping: 12 } } });
     const { rpcCall } = await import('./rpc.ts');
 
     track(() => {});
     await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(30000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(rpcCall).toHaveBeenCalledTimes(2);
 
     // 解绑等动作后 recheck：立即重轮询，收敛窗口内按 2s 快节拍
@@ -174,6 +174,52 @@ describe('bind store', () => {
     expect(notified).toBe(2);
     expect(getBindSnapshot()).not.toBe(before);
     expect(getBindSnapshot().state).toEqual({ phase: 'bound', appId: 'bot' });
+  });
+
+  it('publishes changed gateway connection details without treating them as the same bound state', async () => {
+    vi.useFakeTimers();
+    let ping = 18;
+    rpc.impl = async () => ({ ok: true, value: { phase: 'bound', appId: 'bot', connection: {
+      state: 'connected', since: 100, ping,
+    } } });
+    let notified = 0;
+    track(() => { notified += 1; });
+    await vi.advanceTimersByTimeAsync(0);
+    const connected = getBindSnapshot().state;
+    expect(connected).toMatchObject({ phase: 'bound', connection: { state: 'connected', ping: 18 } });
+
+    ping = 42;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(notified).toBe(2);
+    expect(getBindSnapshot().state).toMatchObject({ phase: 'bound', connection: { ping: 42 } });
+    expect(getBindSnapshot().state).not.toBe(connected);
+  });
+
+  it('polls connection transitions quickly and returns to the stable bound cadence', async () => {
+    vi.useFakeTimers();
+    let connection: 'connected' | 'disconnected' = 'connected';
+    const { rpcCall } = await import('./rpc.ts');
+    rpc.impl = async () => ({ ok: true, value: {
+      phase: 'bound', appId: 'bot', connection: { state: connection, since: 1 },
+    } });
+
+    track(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rpcCall).toHaveBeenCalledTimes(1);
+
+    connection = 'disconnected';
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(rpcCall).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(rpcCall).toHaveBeenCalledTimes(3);
+
+    connection = 'connected';
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(rpcCall).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(rpcCall).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(rpcCall).toHaveBeenCalledTimes(5);
   });
 
   it('aborts the in-flight call on the last unsubscribe, so a remount reads immediately', async () => {

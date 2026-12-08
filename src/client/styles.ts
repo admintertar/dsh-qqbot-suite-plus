@@ -85,6 +85,16 @@ const BIND_PANEL_CSS = `
 }
 .imqb-status-sub { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
 .imqb-status-actions { display: flex; align-items: center; gap: 8px; padding: 4px 0 12px; }
+.imqb-connection { display: grid; gap: 4px; padding: 10px 0 4px; border-bottom: .5px solid var(--dsw-alias-border-l2); }
+.imqb-connection-state { display: flex; align-items: center; gap: 7px; font-size: 13px; line-height: 20px; }
+.imqb-connection-indicator { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.imqb-connection--online { color: var(--dsw-alias-state-success-primary, #3a9a62); }
+.imqb-connection--offline { color: var(--dsw-alias-state-error-primary); }
+.imqb-connection--pending { color: var(--dsw-alias-label-secondary); }
+.imqb-connection-ping { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); }
+.imqb-connection-detail, .imqb-connection-action { margin: 0; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.imqb-connection-detail { color: var(--dsw-alias-label-secondary); }
+.imqb-connection-action { color: var(--dsw-alias-state-error-primary); }
 .imqb-account {
   display: flex; align-items: center; flex-wrap: wrap; column-gap: 24px;
   border-bottom: .5px solid var(--dsw-alias-border-l2); padding-bottom: 12px;
@@ -151,6 +161,9 @@ const CONFIG_PANEL_CSS = `
 .imqb-cfg-hint { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .imqb-cfg-textarea { box-sizing: border-box; width: 100%; min-height: 68px; padding: 8px 12px; resize: vertical; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-3); font: inherit; color: var(--dsw-alias-label-primary); line-height: 1.5; }
 .imqb-cfg-textarea:focus-visible { outline: 2px solid var(--dsw-alias-label-secondary); outline-offset: 2px; }
+.imqb-cfg-roots { display: flex; width: 100%; min-width: 0; flex-direction: column; align-items: stretch; gap: 8px; }
+.imqb-cfg-root-entry { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; }
+.imqb-cfg-root-error { grid-column: 1 / -1; margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; }
 /* Keep save actions in the normal document flow so content can scroll past them. */
 .imqb-cfg-footer {
   display: flex; min-width: 0; max-width: 100%; align-items: center;

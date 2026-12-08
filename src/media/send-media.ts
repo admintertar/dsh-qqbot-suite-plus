@@ -10,7 +10,7 @@ import { basename, extname, isAbsolute, join, relative, resolve } from 'node:pat
 import type { ReplyTarget } from '../types.ts';
 import type { SendFileConfig } from '../config.ts';
 import { MEDIA_ROOT } from './media-cleaner.ts';
-import { resolveAgentCwd } from '../shared/dirs.ts';
+import { expandHomePath, resolveAgentCwd } from '../shared/dirs.ts';
 
 export { resolveAgentCwd };
 
@@ -75,8 +75,8 @@ export function isWithinRoot(filePath: string, root: string): boolean {
 /** 路径白名单校验：restrictPaths 关闭时放行任意路径，否则限定 media + cwd + extraRoots */
 export function isPathAllowed(filePath: string, config: SendFileConfig, cwd: string): boolean {
   if (!config.restrictPaths) return true;
-  const roots = [MEDIA_ROOT, cwd, ...config.extraRoots];
-  return roots.some((root) => isWithinRoot(filePath, root));
+  return isWithinRoot(filePath, MEDIA_ROOT) || isWithinRoot(filePath, cwd)
+    || config.extraRoots.some(root => root.trim() !== '' && isWithinRoot(filePath, expandHomePath(root)));
 }
 
 /** sendMediaFile 的结果：成功附带元数据；缺失不抛错；失败携带原因供日志与错误信息透出 */

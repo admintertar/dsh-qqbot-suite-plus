@@ -12,7 +12,7 @@
  * 同源 fetch，Desktop 下由壳的 IPC 桥自动附加 Host 认证转发。
  */
 import { createElement, useCallback, useEffect, useId, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import type { BindStateWire } from '../shared/bind-protocol.ts';
+import type { BindStateWire, BotConnectionInfo } from '../shared/bind-protocol.ts';
 import { BIND_METHODS, BIND_RPC_ENDPOINT } from '../shared/rpc-protocol.ts';
 import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { rpcCall } from './rpc.ts';
@@ -151,7 +151,48 @@ function QqBotIcon({ size = 28 }: { size?: number }): ReactNode {
   );
 }
 /** 已绑定视图：回显 appId + 更换凭据 / 解绑入口 */
-function BoundView({ appId, recheck }: { appId: string; recheck: () => void }): ReactNode {
+export function ConnectionStatusRow({ connection, readError }: { connection?: BotConnectionInfo; readError: string | null }): ReactNode {
+  if (connection === undefined) {
+    return createElement('div', { className: 'imqb-connection', role: 'status', 'aria-live': 'polite' },
+      createElement('p', { className: 'imqb-connection-detail' }, readError === null
+        ? '当前运行时未提供连接详情'
+        : '连接状态暂不可用，无法获取最新状态'));
+  }
+
+  const stateLabel = connection.state === 'connected' ? '已连接'
+    : connection.state === 'resuming' ? '正在恢复连接'
+      : connection.state === 'disconnected' ? '连接已断开' : '正在连接';
+  const stateClass = readError !== null ? 'imqb-connection--pending'
+    : connection.state === 'connected' ? 'imqb-connection--online'
+      : connection.state === 'disconnected' ? 'imqb-connection--offline' : 'imqb-connection--pending';
+  const timestamp = (value: number): string => Number.isFinite(value)
+    ? new Date(value).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'medium' })
+    : '时间未知';
+
+  return createElement('div', { className: 'imqb-connection', role: 'status', 'aria-live': 'polite' },
+    createElement('div', { className: `imqb-connection-state ${stateClass}` },
+      createElement('span', { className: 'imqb-connection-indicator', 'aria-hidden': true }),
+      createElement('span', null, readError === null ? stateLabel : `上次读取：${stateLabel}`),
+      connection.ping === undefined ? null : createElement('span', { className: 'imqb-connection-ping' },
+        `${readError === null ? 'Ping' : '上次 Ping'} ${Math.round(connection.ping)} ms`)),
+    createElement('p', { className: 'imqb-connection-detail' }, `状态自 ${timestamp(connection.since)} 起`),
+    readError !== null
+      ? createElement('p', { className: 'imqb-connection-detail' }, '无法获取最新连接状态，以上为上次读取结果')
+      : null,
+    connection.lastHeartbeatAt === undefined ? null
+      : createElement('p', { className: 'imqb-connection-detail' },
+        `${readError === null ? '最后心跳' : '上次心跳'}：${timestamp(connection.lastHeartbeatAt)}`),
+    connection.lastIssue === undefined ? null
+      : createElement('p', { className: 'imqb-connection-detail' },
+        `${connection.state === 'connected' ? '上次断连' : '最近连接问题'}（${timestamp(connection.lastIssue.at)}）：${connection.lastIssue.reason}`),
+    connection.action === 'rebind' ? createElement('p', { className: 'imqb-connection-action' },
+      '凭据验证失败，请更换 AppID 或 AppSecret 后重新连接。') : null,
+  );
+}
+
+function BoundView({ appId, connection, readError, recheck }: {
+  appId: string; connection?: BotConnectionInfo; readError: string | null; recheck: () => void;
+}): ReactNode {
   const [editing, setEditing] = useState(false);
   const [confirmUnbind, setConfirmUnbind] = useState(false);
   const [unbindResult, setUnbindResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -166,8 +207,7 @@ function BoundView({ appId, recheck }: { appId: string; recheck: () => void }): 
       .then((body) => {
         if (body.ok === true) {
           setUnbindResult({ ok: true, message: body.message ?? '已解绑，插件将重载并重新进入绑定流程' });
-          // bound 态轮询已降频到 30s：立即重置节拍，让 waiting（二维码）
-          // 尽快出现而不是等下一个 30s 周期
+          // 立即重置节拍，让 waiting（二维码）尽快出现。
           recheck();
           return;
         }
@@ -215,6 +255,7 @@ function BoundView({ appId, recheck }: { appId: string; recheck: () => void }): 
         createElement(Button, { type: 'button', variant: 'outline', size: 'sm', className: 'imqb-danger', disabled: busy, onClick: () => setConfirmUnbind(true) }, busy ? '正在解绑…' : '解绑'),
       ),
     ),
+    createElement(ConnectionStatusRow, { connection, readError }),
     unbindResult !== null && !unbindResult.ok
       ? createElement('p', { className: 'imqb-error', role: 'alert' }, unbindResult.message) : null,
     editing ? createElement(ManualForm, { initialAppId: appId, recheck, onCancel: () => setEditing(false) }) : null,
@@ -341,7 +382,7 @@ export function BindPanelBody(): ReactNode {
   }
 
   if (state.phase === 'bound') {
-    return createElement(BoundView, { key: state.appId, appId: state.appId, recheck });
+    return createElement(BoundView, { key: state.appId, appId: state.appId, connection: state.connection, readError: error, recheck });
   }
 
   return createElement(UnboundView, { state, recheck });

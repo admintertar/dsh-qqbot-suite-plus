@@ -12,9 +12,9 @@ const location = vi.hoisted(() => ({ dir: '' }));
 vi.mock('../shared/dirs.ts', async original => ({ ...await original<object>(), get PLUGIN_HOME() { return location.dir; } }));
 const { inspectGroupMemoryCounts } = await import('../features/group-memory/runtime.ts');
 
-function gateway(enabled?: boolean) {
+function gateway(enabled?: boolean, groupMode: 'open' | 'allowlist' | 'disabled' = 'allowlist') {
   const config = ConfigSchema({ appId: 'bot', appSecret: 'fixture', requireMention: true,
-    access: { groupMode: 'allowlist', groupAllow: ['team','other'] },
+    access: { groupMode, groupAllow: ['team','other'] },
     ...(enabled === undefined ? {} : { groupMemory: { enabled } }) });
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const bot = new QQBot({ appId: 'bot', appSecret: 'fixture', logger });
@@ -40,6 +40,31 @@ function gateway(enabled?: boolean) {
 }
 
 describe('group memory through QQ middleware', () => {
+  it('follows group access mode before observing messages for memory', async () => {
+    location.dir = mkdtempSync(join(tmpdir(),'qq-memory-access-'));
+    const cases = [
+      { mode: 'open' as const, group: 'unlisted', admitted: true },
+      { mode: 'allowlist' as const, group: 'unlisted', admitted: false },
+      { mode: 'allowlist' as const, group: 'team', admitted: true },
+      { mode: 'disabled' as const, group: 'team', admitted: false },
+    ];
+    try {
+      for (const [index, item] of cases.entries()) {
+        const host = gateway(true, item.mode);
+        try {
+          await host.receive(`消息 ${index}`, 'member', false, item.group, `access-${index}`);
+          const observed = host.logger.debug.mock.calls.some(([message]) =>
+            typeof message === 'string' && message.includes('[group-memory] inbound buffered'));
+          expect(observed, `${item.mode} access for ${item.group}`).toBe(item.admitted);
+        } finally {
+          host.dispose();
+        }
+      }
+    } finally {
+      rmSync(location.dir,{recursive:true,force:true});
+    }
+  });
+
   it('recalls event time, location and the member responsible for a promise', async () => {
     location.dir = mkdtempSync(join(tmpdir(),'qq-memory-event-'));
     const host = gateway(true);

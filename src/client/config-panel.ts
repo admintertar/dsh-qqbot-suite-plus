@@ -17,9 +17,11 @@ import { CONFIG_METHODS, CONFIG_RPC_ENDPOINT, RPC_ERROR_CODES, type ModelCatalog
 import { configDraft, configPatch, DEFAULT_ACCESS, isConfigDirty, modelRefOf, normalizeConfig, parseConfigDraft, parseModelRef, rebaseConfig, type AccessControlWire, type ConfigDraft, type ConfigWire, type DrawingConfigWire, type GateConfigWire, type GreetingConfigWire, type MemeConfigWire, type VoiceConfigWire } from './config-form-state.ts';
 import type { MessageHandlingMode } from '../config.ts';
 import { GROUP_SAFE_PRESET } from '../shared/group-preset.ts';
+import { extraRootError, prepareExtraRoots, type HostPathStyle } from '../shared/extra-roots.ts';
 import { asrPresets, isBuiltinVoiceProvider, ttsPresets, voiceProviderOptions } from '../shared/voice-providers.ts';
 import { SlashCommandList } from './slash-command-list.ts';
 import { ComboboxField, type ComboboxOption } from './combobox-field.ts';
+import { modelCatalogOptions } from './combobox-logic.ts';
 import type { SlashCommandDescriptor } from '../shared/command-protocol.ts';
 import { PairClaimPanel } from './qq-pairing.ts';
 import { useConfigPanelStyles } from './styles.ts';
@@ -56,6 +58,8 @@ const SETTINGS_TABS = [
   { id: 'voice', label: '语音' },
   { id: 'drawing', label: '绘画' },
 ] as const;
+
+const EMPTY_MODEL_OPTIONS = modelCatalogOptions([]);
 
 const DEFAULT_GATE: GateConfigWire = {
   enabled: true,
@@ -120,6 +124,55 @@ function TextRow({ label, value, onChange, help, placeholder, multiline = false,
     multiline
       ? createElement('textarea', { id, className: 'imqb-cfg-textarea', 'aria-label': label, value, placeholder, rows: 3, onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value) })
       : createElement(Input, { id, className: 'imqb-cfg-input', 'aria-label': label, type: secret ? 'password' : 'text', value, placeholder, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(event.target.value) }),
+  );
+}
+
+function ExtraRootsRow({ roots, hostPathStyle, disabled, onChange }: {
+  roots: readonly string[];
+  hostPathStyle?: HostPathStyle;
+  disabled: boolean;
+  onChange: (roots: string[]) => void;
+}): ReactNode {
+  const updateRoot = (index: number, value: string): void => {
+    onChange(roots.map((root, rootIndex) => rootIndex === index ? value : root));
+  };
+  const removeRoot = (index: number): void => {
+    onChange(roots.filter((_root, rootIndex) => rootIndex !== index));
+  };
+
+  return createElement(SettingRow, { label: '额外文件目录', help: '允许机器人读取并发送这些目录中的文件。媒体目录和 Agent 工作目录默认允许。' },
+    createElement('div', { className: 'imqb-cfg-roots' },
+      roots.length === 0 ? createElement('p', { className: 'imqb-cfg-hint' }, '尚未添加额外目录。') : null,
+      ...roots.map((root, index) => {
+        const error = extraRootError(root, hostPathStyle);
+        const inputId = `imqq-extra-root-${index}`;
+        const errorId = `${inputId}-error`;
+        return createElement('div', { key: index, className: 'imqb-cfg-root-entry' },
+          createElement(Input, {
+            id: inputId,
+            className: 'imqb-cfg-input',
+            'aria-label': `额外文件目录 ${index + 1}`,
+            'aria-invalid': error !== null,
+            ...(error === null ? {} : { 'aria-describedby': errorId }),
+            type: 'text',
+            value: root,
+            placeholder: hostPathStyle === 'windows' ? '例如 C:\\workspace 或 ~/workspace' : '例如 /srv/shared 或 ~/workspace',
+            disabled,
+            onChange: (event: React.ChangeEvent<HTMLInputElement>) => updateRoot(index, event.target.value),
+          }),
+          createElement(Button, {
+            variant: 'ghost', size: 'sm', type: 'button', disabled,
+            'aria-label': `删除额外文件目录 ${index + 1}`,
+            onClick: () => removeRoot(index),
+          }, '删除'),
+          error === null ? null : createElement('p', { id: errorId, className: 'imqb-cfg-root-error', role: 'alert' }, error),
+        );
+      }),
+      createElement(Button, {
+        variant: 'outline', size: 'sm', type: 'button', disabled,
+        onClick: () => onChange([...roots, '']),
+      }, '添加目录'),
+    ),
   );
 }
 
@@ -266,7 +319,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   const [presetsLoading, setPresetsLoading] = useState(false);
   const [presetsError, setPresetsError] = useState(false);
   const [activeTab, setActiveTab] = useState<(typeof SETTINGS_TABS)[number]['id']>('basic');
-  const [modelChoices, setModelChoices] = useState<ComboboxOption[]>([]);
+  const [{ chat: modelChoices, vision: visionChoices }, setCatalogOptions] = useState(EMPTY_MODEL_OPTIONS);
   const [modelChoicesLoading, setModelChoicesLoading] = useState(false);
   const [modelChoicesError, setModelChoicesError] = useState(false);
   const [memeStatus, setMemeStatus] = useState<{ installed: boolean; canInstall: boolean; packDir: string; imageCount: number; message: string } | null>(null);
@@ -322,7 +375,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   // 合并成「提供方/模型」一项并按提供方分组；单个提供方失败只缺该组。
   useEffect(() => {
     if (bindPhase !== 'bound') {
-      setModelChoices([]);
+      setCatalogOptions(EMPTY_MODEL_OPTIONS);
       setModelChoicesLoading(false);
       return;
     }
@@ -332,12 +385,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
     void rpcCall<ModelCatalogResult>(CONFIG_RPC_ENDPOINT, CONFIG_METHODS.modelCatalog, {}, 20_000, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        setModelChoices(result.providers.flatMap(provider => provider.models.map(model => ({
-          value: `${provider.id}/${model.id}`,
-          label: model.name,
-          hint: `${provider.id}/${model.id}`,
-          group: provider.name,
-        }))));
+        setCatalogOptions(modelCatalogOptions(result.providers));
       })
       .catch(() => { if (!controller.signal.aborted) setModelChoicesError(true); })
       .finally(() => { if (!controller.signal.aborted) setModelChoicesLoading(false); });
@@ -423,6 +471,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
     event.preventDefault();
     const current = draftRef.current;
     if (busy || current === null) return;
+    if (prepareExtraRoots(current.form.sendFile?.extraRoots ?? [], current.baseline.sendFile?.extraRoots ?? [], current.form.hostPathStyle).error) return;
     const submitted = normalizeConfig(current.form);
     const changed = configPatch(current.baseline, submitted);
     if (Object.keys(changed).length === 0) {
@@ -513,6 +562,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
 
   const { baseline, form } = draft;
   const hasChanges = isConfigDirty(baseline, draft.form);
+  const invalidNewExtraRoot = prepareExtraRoots(form.sendFile?.extraRoots ?? [], baseline.sendFile?.extraRoots ?? [], form.hostPathStyle).error !== null;
   // 合并后的显示值：提供方/模型；仅提供方时保留尾部斜杠，便于继续输入模型名
   const modelRef = modelRefOf(form);
   // 仅填了模型（提供方继承默认）且模型 id 自带斜杠：无法与「提供方/模型」区分
@@ -543,7 +593,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   const vision = form.vision ?? { enabled: false, provider: '', model: '', defaultPrompt: 'Describe this image in detail.', maxBytes: 10 * 1024 * 1024, maxTokens: 1024, timeoutMs: 120_000 };
   const media = form.media ?? { enabled: true, maxMB: 200, ttlHours: 24 };
   const sendFile = form.sendFile ?? { restrictPaths: true, extraRoots: [], sendPresentedFiles: true, maxFiles: 4 };
-  const message = busy ? '正在保存配置…' : result?.message ?? (hasChanges
+  const message = busy ? '正在保存配置…' : invalidNewExtraRoot ? '额外文件目录格式有误，请修正或删除后保存。' : result?.message ?? (hasChanges
     ? draftNotice ?? '有未保存修改。保存会重载插件，并中断正在运行的 QQ 任务。'
     : '没有未保存的修改。');
   const updateGate = (value: Partial<Omit<GateConfigWire, 'invalid' | 'files'>> & { invalid?: Partial<GateConfigWire['invalid']>; files?: Partial<GateConfigWire['files']> }): void => patch('gate', {
@@ -644,8 +694,13 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       createElement('div', { className: 'imqb-cfg-group-title' }, '媒体与文件'),
       createElement(ToggleRow, { label: '视觉理解', checked: form.vision?.enabled ?? false,
         onChange: value => patch('vision', { ...vision, enabled: value }) }),
-      createElement(TextRow, { label: '视觉模型提供方', value: form.vision?.provider ?? '', onChange: value => patch('vision', { ...vision, provider: value }) }),
-      createElement(TextRow, { label: '视觉模型', value: form.vision?.model ?? '', onChange: value => patch('vision', { ...vision, model: value }) }),
+      createElement(ComboboxField, {
+        id: 'imqq-vision-model', label: '视觉模型', value: modelRefOf(vision),
+        placeholder: '提供方/模型', options: visionChoices, loading: modelChoicesLoading, disabled: busy,
+        help: '选择支持图片的模型或输入「提供方/模型」。启用视觉理解需要指定提供方和模型。',
+        panelNotice: modelChoicesError ? '候选加载失败，可直接输入「提供方/模型」' : undefined,
+        onChange: value => patch('vision', { ...vision, ...parseModelRef(value) }),
+      }),
       createElement(NumberRow, { label: '视觉最大图片体积', value: Math.round((form.vision?.maxBytes ?? 10 * 1024 * 1024) / (1024 * 1024)), minimum: 1, maximum: 100, suffix: 'MB', onChange: value => patch('vision', { ...vision, maxBytes: value * 1024 * 1024 }) }),
       createElement(NumberRow, { label: '视觉输出上限', value: vision.maxTokens, minimum: 1, maximum: 32768, suffix: 'tokens', onChange: value => patch('vision', { ...vision, maxTokens: value }) }),
       createElement(NumberRow, { label: '视觉请求超时', value: vision.timeoutMs / 1000, minimum: 1, maximum: 600, suffix: '秒', onChange: value => patch('vision', { ...vision, timeoutMs: value * 1000 }) }),
@@ -669,9 +724,8 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
         onChange: value => patch('media', { ...media, ttlHours: value }) }),
       createElement(ToggleRow, { label: '发送文件路径白名单', checked: form.sendFile?.restrictPaths ?? true,
         onChange: value => patch('sendFile', { ...sendFile, restrictPaths: value }) }),
-      createElement(TextRow, { label: '额外文件目录', value: (form.sendFile?.extraRoots ?? []).join('\n'), multiline: true,
-        help: '每行一个允许发送文件的根目录。媒体目录和 Agent 工作目录默认允许。',
-        onChange: value => patch('sendFile', { ...sendFile, extraRoots: value.split('\n') }) }),
+      createElement(ExtraRootsRow, { roots: sendFile.extraRoots, hostPathStyle: form.hostPathStyle, disabled: busy,
+        onChange: roots => patch('sendFile', { ...sendFile, extraRoots: roots }) }),
       createElement(NumberRow, { label: '每轮交付文件上限', value: form.sendFile?.maxFiles ?? 4, minimum: 0, maximum: 50,
         onChange: value => patch('sendFile', { ...sendFile, maxFiles: value }) }),
       createElement(ToggleRow, { label: '自动发送 Agent 声明的交付文件', checked: form.sendFile?.sendPresentedFiles ?? true,
@@ -728,6 +782,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
         onChange: value => patch('groupPrompt', value) }),
       createElement('div', { className: 'imqb-cfg-group-title' }, '群记忆'),
       createElement(ToggleRow, { label: '启用群记忆', checked: groupMemory.enabled, onChange: enabled => patch('groupMemory', { ...groupMemory, enabled }) }),
+      createElement('p', { className: 'imqb-cfg-hint' }, '记忆只收录通过上方「群聊访问」的群消息。选择「白名单」时仅收录名单中的群；「关闭」时不收录。普通群消息无需 @ 机器人。'),
       createElement(ComboboxField, {
         id: 'imqq-memory-extraction-model', label: '提取记忆模型',
         value: modelRefOf({ provider: groupMemory.extractionProvider, model: groupMemory.extractionModel }),
@@ -861,7 +916,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
           variant: 'ghost', size: 'sm', disabled: busy || loading, onClick: retry,
         }, loading ? '刷新中…' : '刷新配置') : null,
         createElement(Button, { variant: 'ghost', size: 'sm', disabled: busy || !hasChanges, onClick: () => { replaceDraft({ baseline, form: baseline }); setResult(null); setDraftNotice(null); } }, '撤销修改'),
-        createElement(Button, { variant: 'primary', size: 'sm', type: 'submit', form: formId, disabled: busy || !hasChanges }, busy ? '保存中…' : '保存'),
+        createElement(Button, { variant: 'primary', size: 'sm', type: 'submit', form: formId, disabled: busy || !hasChanges || invalidNewExtraRoot }, busy ? '保存中…' : '保存'),
       ),
     ),
   );

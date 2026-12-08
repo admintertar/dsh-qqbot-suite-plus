@@ -3,7 +3,8 @@
  * bind.manual：结果解包、服务端失败与网络失败的错误回传。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { submitManualCredentials } from './bind-page.ts';
+import { isValidElement, type ReactNode } from 'react';
+import { ConnectionStatusRow, submitManualCredentials } from './bind-page.ts';
 import { BIND_METHODS, BIND_RPC_ENDPOINT } from '../shared/rpc-protocol.ts';
 import { RpcError, type RpcResultLike } from './rpc.ts';
 
@@ -51,5 +52,41 @@ describe('manual credential submission (rpc)', () => {
 
     await expect(submitManualCredentials('test-app', 'test-secret'))
       .resolves.toEqual({ ok: false, error: '网络不可用' });
+  });
+});
+
+function textContent(node: ReactNode): string {
+  if (Array.isArray(node)) return node.map(textContent).join(' ');
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (!isValidElement<{ children?: ReactNode }>(node)) return '';
+  return textContent(node.props.children);
+}
+
+describe('gateway connection status', () => {
+  it('shows live heartbeat and labels a recovered connection issue as historical', () => {
+    const tree = ConnectionStatusRow({
+      connection: {
+        state: 'connected', since: 100, ping: 28, lastHeartbeatAt: 200,
+        lastIssue: { reason: '连接超时，正在重新连接', at: 150 },
+      },
+      readError: null,
+    });
+    const content = textContent(tree);
+    expect(content).toContain('已连接');
+    expect(content).toContain('Ping 28 ms');
+    expect(content).toContain('最后心跳');
+    expect(content).toContain('上次断连');
+    expect(content).toContain('连接超时，正在重新连接');
+  });
+
+  it('does not present a stale snapshot as live after a status read fails', () => {
+    const tree = ConnectionStatusRow({
+      connection: { state: 'connected', since: 100, ping: 28, lastHeartbeatAt: 200 },
+      readError: 'network',
+    });
+    const content = textContent(tree);
+    expect(content).toContain('上次读取：已连接');
+    expect(content).toContain('上次 Ping 28 ms');
+    expect(content).toContain('无法获取最新连接状态');
   });
 });

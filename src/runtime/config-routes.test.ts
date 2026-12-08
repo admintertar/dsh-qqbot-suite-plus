@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { extraRootError, type HostPathStyle } from '../shared/extra-roots.ts';
 import { createConfigRpcHandler, type ConfigRpcOptions } from './config-routes.ts';
 import { readProfileAccess, persistCredentialsToProfile, updateProfileConfig, accessRevision } from '../setup/persist.ts';
 import { CONFIG_METHODS, RPC_ERROR_CODES } from '../shared/rpc-protocol.ts';
@@ -287,6 +288,41 @@ describe('config rpc handler', () => {
     expect(onUpdateConfig).toHaveBeenCalledTimes(5);
   });
 
+  it('config.set：额外发送目录只接受绝对路径或家目录路径', async () => {
+    const onUpdateConfig = vi.fn(() => true);
+    const { call } = createHarness({ onUpdateConfig });
+    const pathStyle: HostPathStyle = process.platform === 'win32' ? 'windows' : 'posix';
+    const absolute = process.platform === 'win32' ? 'C:\\media' : '/mnt/share';
+    const roots = [absolute, '~/projects'];
+    expect(await call(CONFIG_METHODS.configSet, { sendFile: { extraRoots: roots } })).toMatchObject({ ok: true });
+    expect(onUpdateConfig).toHaveBeenLastCalledWith({ sendFile: { extraRoots: roots } });
+    expect(await call(CONFIG_METHODS.configSet, { sendFile: { extraRoots: ['relative/path'] } })).toMatchObject({
+      ok: false, error: { code: 'config/invalid', message: expect.stringContaining('sendFile.extraRoots') },
+    });
+    expect(await call(CONFIG_METHODS.configSet, { sendFile: { extraRoots: [`${absolute}\0share`] } })).toMatchObject({
+      ok: false, error: { code: 'config/invalid' },
+    });
+    const currentWithLegacyRoots = vi.fn(() => ({ sendFile: { restrictPaths: true, extraRoots: ['legacy-relative', '~\0team'], sendPresentedFiles: true, maxFiles: 4 } }));
+    const legacyWrite = vi.fn(() => true);
+    const legacyHarness = createHarness({ currentConfig: currentWithLegacyRoots, onUpdateConfig: legacyWrite });
+    expect(await legacyHarness.call(CONFIG_METHODS.configSet, { sendFile: { maxFiles: 8 } })).toMatchObject({ ok: true });
+    expect(legacyWrite).toHaveBeenCalledWith(expect.objectContaining({ sendFile: expect.objectContaining({ extraRoots: ['legacy-relative', '~\0team'], maxFiles: 8 }) }));
+    expect(await legacyHarness.call(CONFIG_METHODS.configSet, { sendFile: { extraRoots: ['legacy-relative', '~/new'] } })).toMatchObject({ ok: true });
+    expect(legacyWrite).toHaveBeenLastCalledWith(expect.objectContaining({ sendFile: expect.objectContaining({ extraRoots: ['legacy-relative', '~/new'] }) }));
+    expect(onUpdateConfig).toHaveBeenCalledTimes(1);
+    expect(extraRootError('~\\team', pathStyle) === null).toBe(process.platform === 'win32');
+  });
+
+  it('config.set：修改其他发送文件选项时保留旧的无效目录', async () => {
+    const onUpdateConfig = vi.fn(() => true);
+    const { call } = createHarness({
+      currentConfig: () => ({ sendFile: { restrictPaths: true, extraRoots: ['legacy-relative'], maxFiles: 4, sendPresentedFiles: true } }),
+      onUpdateConfig,
+    });
+    expect(await call(CONFIG_METHODS.configSet, { sendFile: { maxFiles: 8 } })).toMatchObject({ ok: true });
+    expect(onUpdateConfig).toHaveBeenCalledWith({ sendFile: { restrictPaths: true, maxFiles: 8, sendPresentedFiles: true, extraRoots: ['legacy-relative'] } });
+  });
+
   it('config.set：未知/类型错误字段被 Schema 拒绝', async () => {
     const { call } = createHarness();
     expect(await call(CONFIG_METHODS.configSet, { unknownSetting: 50 })).toMatchObject({ ok: false, error: { code: 'config/invalid' } });
@@ -346,7 +382,9 @@ describe('config rpc handler', () => {
   });
 
   it('model.options 返回预设候选，model.catalog 一次聚合全部提供方的模型', async () => {
-    const models = vi.fn(async (provider: string) => (provider === 'a' ? [{ id: 'a1', name: 'A1' }] : [{ id: 'b1', name: 'B1' }]));
+    const models = vi.fn(async (provider: string) => (provider === 'a'
+      ? [{ id: 'a1', name: 'A1', inputModalities: ['text', 'image'] as ('text' | 'image')[] }]
+      : [{ id: 'b1', name: 'B1' }]));
     const modelOptions = {
       providers: () => [{ id: 'a', name: 'A 账号' }, { id: 'b', name: 'B' }],
       presets: async () => [{ id: 'base', name: 'Base' }],
@@ -361,7 +399,7 @@ describe('config rpc handler', () => {
       ok: true,
       value: {
         providers: [
-          { id: 'a', name: 'A 账号', models: [{ id: 'a1', name: 'A1' }] },
+          { id: 'a', name: 'A 账号', models: [{ id: 'a1', name: 'A1', inputModalities: ['text', 'image'] }] },
           { id: 'b', name: 'B', models: [{ id: 'b1', name: 'B1' }] },
         ],
       },

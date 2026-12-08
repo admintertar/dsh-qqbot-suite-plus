@@ -5,6 +5,7 @@
  * 设置页据此降级为纯文本输入，不影响保存。
  */
 import type { Context } from '@deepseek-ai/cordis';
+import type { ModelInputModality } from '../shared/rpc-protocol.ts';
 import type { Logger } from '../types.ts';
 
 /** 一个可选项（provider / model / preset 共用形态） */
@@ -12,6 +13,8 @@ export interface ModelOptionItem {
   id: string;
   name: string;
   description?: string;
+  /** Accepted model inputs when the host catalog discloses them. */
+  inputModalities?: ModelInputModality[];
   /** preset 不可加载时的原因（设置页置灰展示） */
   broken?: string;
 }
@@ -26,7 +29,12 @@ export interface ModelOptionsProvider {
 /** 宿主 llm 服务的最小接口（listProviders 同步，listModels 异步） */
 interface LlmServiceLike {
   listProviders(): Array<{ id: string; name: string } | string>;
-  listModels(provider: string): Promise<readonly { id: string; name?: string; description?: string }[]>;
+  listModels(provider: string): Promise<readonly {
+    id: string;
+    name?: string;
+    description?: string;
+    inputModalities?: readonly ModelInputModality[];
+  }[]>;
 }
 
 /** 宿主 agentPresets 服务的最小接口 */
@@ -94,6 +102,7 @@ export function createModelOptionsProvider(ctx: Context, logger?: Logger): Model
           id: entry.id,
           name: entry.name ?? entry.id,
           ...(entry.description === undefined ? {} : { description: entry.description }),
+          ...(entry.inputModalities === undefined ? {} : { inputModalities: [...entry.inputModalities] }),
         }));
       } catch (err) {
         logger?.warn(`model options: listModels(${provider}) failed: ${err instanceof Error ? err.message : String(err)}`);

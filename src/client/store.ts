@@ -25,7 +25,7 @@ export interface BindSnapshot {
 const ACTIVE_POLL_MS = 2000;
 const RETRY_POLL_MS = 3000;
 const SAVING_POLL_MS = 500;
-const BOUND_POLL_MS = 30_000;
+const BOUND_POLL_MS = 10_000;
 /** recheck 后的快速收敛窗口：解绑等动作改变的是服务端状态（经 HMR
  * 异步生效），窗口期内强制快轮询直到相位真正变化 */
 const URGENT_WINDOW_MS = 15_000;
@@ -59,7 +59,7 @@ function sameWire(a: BindStateWire | null, b: BindStateWire | null): boolean {
     }
     case 'bound': {
       const other = b as Extract<BindStateWire, { phase: 'bound' }>;
-      return a.appId === other.appId;
+      return a.appId === other.appId && JSON.stringify(a.connection) === JSON.stringify(other.connection);
     }
     default:
       return true;
@@ -73,10 +73,15 @@ function publish(next: BindStateWire | null, gone: boolean, error: string | null
   for (const listener of listeners) listener();
 }
 
-function intervalFor(phase: BindStateWire['phase'] | undefined): number {
-  const base = phase === 'saving' ? SAVING_POLL_MS
-    : phase === 'bound' ? BOUND_POLL_MS
-      : ACTIVE_POLL_MS;
+function intervalFor(state: BindStateWire | null): number {
+  let base = ACTIVE_POLL_MS;
+  if (state?.phase === 'saving') base = SAVING_POLL_MS;
+  if (state?.phase === 'bound') {
+    const connectionState = state.connection?.state;
+    // Older runtimes omit the optional connection detail. Keep their existing
+    // bound cadence while polling transitional and disconnected states quickly.
+    if (connectionState === undefined || connectionState === 'connected') base = BOUND_POLL_MS;
+  }
   return Date.now() < urgentUntil ? Math.min(base, ACTIVE_POLL_MS) : base;
 }
 
@@ -97,7 +102,7 @@ async function tick(): Promise<void> {
   try {
     // 页面隐藏时跳过请求，按当前相位节拍重排（避免 hidden 下 2s 空转）
     if (!pageVisible()) {
-      schedule(Math.max(intervalFor(snapshot.state?.phase), ACTIVE_POLL_MS));
+      schedule(Math.max(intervalFor(snapshot.state), ACTIVE_POLL_MS));
       return;
     }
     const request = new AbortController();
@@ -106,7 +111,7 @@ async function tick(): Promise<void> {
     if (!alive()) return;
     sawRoute = true;
     publish(body, false, null);
-    schedule(intervalFor(body.phase));
+    schedule(intervalFor(body));
     return;
   } catch (cause) {
     if (alive()) {
@@ -172,7 +177,7 @@ export function getBindSnapshot(): BindSnapshot {
 
 /**
  * 立即重置轮询节拍：废弃当前计时器，在飞请求作废，进入快速收敛窗口。
- * 解绑/保存凭据等动作后调用，让新相位尽快可见（bound 30s 降频下尤其关键）。
+ * 解绑/保存凭据等动作后调用，让新相位尽快可见。
  */
 export function recheckBindState(): void {
   if (listeners.size === 0) return;

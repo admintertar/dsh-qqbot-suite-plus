@@ -28,6 +28,7 @@ import {
   VoiceConfigSchema,
 } from '../config.ts';
 import { CONFIG_METHODS, RPC_ERROR_CODES } from '../shared/rpc-protocol.ts';
+import { prepareExtraRoots, type HostPathStyle } from '../shared/extra-roots.ts';
 import { MESSAGE_HANDLING_MODES, type MessageHandlingMode } from '../shared/message-handling-mode.ts';
 import type { ModelOptionsProvider } from './model-options.ts';
 import type { MemeLibraryProvider } from './meme-library.ts';
@@ -50,7 +51,9 @@ export interface ConfigRpcOptions {
 }
 
 /** 白名单键的子 Schema（服务端校验：客户端校验仅为体验） */
-const EDITABLE_CONFIG_SCHEMAS: Record<string, (value: unknown) => unknown> = {
+const HOST_PATH_STYLE: HostPathStyle = process.platform === 'win32' ? 'windows' : 'posix';
+
+const EDITABLE_CONFIG_SCHEMAS: Record<string, (value: unknown, previous?: unknown) => unknown> = {
   requireMention: (v) => booleanSchema(v, 'requireMention'),
   streaming: (v) => booleanSchema(v, 'streaming'),
   showToolResults: (v) => booleanSchema(v, 'showToolResults'),
@@ -102,9 +105,9 @@ const EDITABLE_CONFIG_SCHEMAS: Record<string, (value: unknown) => unknown> = {
     maxTokens: (value) => boundedNumber(value, 'vision.maxTokens', 1, 32_768),
     timeoutMs: (value) => boundedNumber(value, 'vision.timeoutMs', 1_000, 600_000),
   }),
-  sendFile: (v) => objectConfig(v, 'sendFile', {
+  sendFile: (v, previous) => objectConfig(v, 'sendFile', {
     restrictPaths: (value) => booleanSchema(value, 'sendFile.restrictPaths'),
-    extraRoots: stringArraySchema('sendFile.extraRoots'),
+    extraRoots: (value) => extraRootsSchema(value, isRecord(previous) ? previous.extraRoots : undefined),
     sendPresentedFiles: (value) => booleanSchema(value, 'sendFile.sendPresentedFiles'),
     maxFiles: (value) => boundedNumber(value, 'sendFile.maxFiles', 0, 50),
   }),
@@ -121,11 +124,13 @@ function boundedNumber(value: unknown, name: string, min: number, max: number): 
   return value;
 }
 
-function stringArraySchema(name: string): (value: unknown) => string[] {
-  return (value) => {
-    if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string')) throw new TypeError(`${name} 必须是字符串数组`);
-    return value.map((entry: string) => entry.trim()).filter(Boolean);
-  };
+function extraRootsSchema(value: unknown, previous: unknown): string[] {
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string')) {
+    throw new TypeError('sendFile.extraRoots 必须是字符串数组');
+  }
+  const result = prepareExtraRoots(value, Array.isArray(previous) ? previous : [], HOST_PATH_STYLE);
+  if (result.error) throw new TypeError(`sendFile.extraRoots ${result.error}`);
+  return result.roots;
 }
 
 function objectConfig(value: unknown, name: string, validators: Record<string, (entry: unknown, fieldName: string) => unknown>): Record<string, unknown> {
@@ -262,6 +267,7 @@ function handleConfigGet(options: ConfigRpcOptions): RpcResult {
     const { access, appId, revision } = readProfileAccessSnapshot(current.access, getProfileDir() ?? undefined, expectedAppId);
     return rpcOk({ config: {
       ...safe,
+      hostPathStyle: HOST_PATH_STYLE,
       ...(safeVoice === undefined ? {} : { voice: safeVoice }),
       ...(safeDrawing === undefined ? {} : { drawing: safeDrawing }),
       ...(appId ? { appId } : {}),
@@ -325,7 +331,7 @@ function handleConfigSet(payload: Record<string, unknown>, options: ConfigRpcOpt
         const checked = check(patch) as Record<string, unknown>;
         return [key, Object.fromEntries(Object.keys(patch).map(field => [field, checked[field]]))];
       }
-      return [key, check(key === 'access' ? value : mergeConfigValue(currentValue, value))];
+      return [key, check(key === 'access' ? value : mergeConfigValue(currentValue, value), currentValue)];
     }));
   } catch (err) {
     return rpcFailure('config/invalid', err instanceof TypeError ? err.message : String(err));

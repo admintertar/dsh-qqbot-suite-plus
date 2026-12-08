@@ -18,11 +18,12 @@ import { BindingService } from './binding-service.ts';
 import { createBindRpcHandler } from './bind-routes.ts';
 import { createConfigRpcHandler } from '../runtime/config-routes.ts';
 import { createModelOptionsProvider } from '../runtime/model-options.ts';
-import { registerPluginRpc } from '../rpc-carrier.ts';
+import { createRpcHandlerHandoff, registerPluginRpc, type RpcHandlerHandoff } from '../rpc-carrier.ts';
 import { BIND_RPC_ENDPOINT, CONFIG_RPC_ENDPOINT } from '../shared/rpc-protocol.ts';
 import { createBrowserPresenter, createTerminalPresenter, isDesktopHost } from './presenters.ts';
 import { persistCredentialsToProfile, type SetupCredentials } from './persist.ts';
 import { getProfileDir } from '../shared/index.ts';
+import type { ConnectionStatus } from '../gateway/connection-status.ts';
 
 export type { SetupCredentials } from './persist.ts';
 export { persistCredentialsToProfile } from './persist.ts';
@@ -38,6 +39,20 @@ export interface EnsureCredentialsOptions {
   source?: string;
   /** 当前生效配置（apply 时 loader 合并值；config 路由 GET 回显用） */
   config: Record<string, unknown>;
+  /** Tracks the gateway started in this fiber after QR persistence fails. */
+  connectionStatus?: ConnectionStatus;
+  /** Reused when the QR fallback starts a gateway in this same fiber. */
+  configHandlerHandoff?: RpcHandlerHandoff;
+}
+
+/** Create the unbound config handler shared by setup and an in-memory QR fallback. */
+export function createSetupConfigHandlerHandoff(ctx: Context, logger: Logger, config: Record<string, unknown>): RpcHandlerHandoff {
+  return createRpcHandlerHandoff(createConfigRpcHandler(logger, {
+    currentConfig: () => config,
+    boundAppId: () => null,
+    commands: () => [],
+    modelOptions: createModelOptionsProvider(ctx, logger),
+  }));
 }
 
 /**
@@ -86,22 +101,29 @@ export async function ensureCredentials(
   // 端内绑定 RPC：经宿主 Connection 共享通道注册（来源围栏与认证由宿主
   // 施加）。connection 服务缺席时静默跳过（CLI profile 照常加载），
   // 就绪/替换时子 fiber 生命周期自动重挂。
-  registerPluginRpc(ctx, BIND_RPC_ENDPOINT, createBindRpcHandler(service, logger, {
+  const bindHandoff = createRpcHandlerHandoff(createBindRpcHandler(service, logger, {
+    boundAppId: () => {
+      const appId = options.config.appId;
+      const hasInMemoryCredentials = typeof appId === 'string' && appId !== ''
+        && typeof options.config.appSecret === 'string' && options.config.appSecret !== '';
+      return options.connectionStatus?.isAttached() === true || hasInMemoryCredentials
+        ? typeof appId === 'string' && appId !== '' ? appId : null
+        : null;
+    },
+    connection: () => options.connectionStatus?.isAttached() ? options.connectionStatus.get() : undefined,
     // 未绑定流程中的手动提交：终止扫码轮询，走同一持久化路径
     onManualCredentials: (credentials) => {
       service.dispose();
       return persistCredentials(credentials, logger);
     },
   }));
+  registerPluginRpc(ctx, BIND_RPC_ENDPOINT, bindHandoff.handler);
 
   // 未绑定态也提供配置回显（绑定完成前设置页可能预读）；命令清单与
   // 模型候选由已绑定 fiber 的 CONFIG 端点提供
-  registerPluginRpc(ctx, CONFIG_RPC_ENDPOINT, createConfigRpcHandler(logger, {
-    currentConfig: () => options.config,
-    boundAppId: () => null,
-    commands: () => [],
-    modelOptions: createModelOptionsProvider(ctx, logger),
-  }));
+  const configHandoff = options.configHandlerHandoff
+    ?? createSetupConfigHandlerHandoff(ctx, logger, options.config);
+  registerPluginRpc(ctx, CONFIG_RPC_ENDPOINT, configHandoff.handler);
 
   return service.start();
 }
@@ -113,9 +135,10 @@ export async function ensureCredentials(
  * 保存后触发 HMR 重载、新 fiber 以新凭据重启网关。配置端点
  * （config.get/set + 候选数据）由 bootstrapGateway 注册（需要 manager）。
  */
-export function registerBoundCredentialRoutes(ctx: Context, logger: Logger, appId: string): void {
+export function registerBoundCredentialRoutes(ctx: Context, logger: Logger, appId: string, connectionStatus?: ConnectionStatus): void {
   registerPluginRpc(ctx, BIND_RPC_ENDPOINT, createBindRpcHandler(null, logger, {
     boundAppId: () => appId,
+    connection: connectionStatus?.get,
     onManualCredentials: (credentials) => persistCredentials(credentials, logger),
   }));
 }

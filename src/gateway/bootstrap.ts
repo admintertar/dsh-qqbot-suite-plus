@@ -7,6 +7,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { QQBot } from '@tencent-connect/qqbot-nodejs';
 import type { GatewayDisconnect, InteractionEvent, MiddlewareContext } from '@tencent-connect/qqbot-nodejs';
+import { createConnectionStatus } from './connection-status.ts';
 import { SessionManager, type DshAgentRegistry } from '../session/index.ts';
 import { handleInbound, createOutboundHandler, createTurnTracker } from '../transport/index.ts';
 import { QqInputRegistry, inputOriginTtlMs } from '../transport/qq-input-origin.ts';
@@ -24,7 +25,7 @@ import type { ImQQBotConfig } from '../config.ts';
 import type { ChatScope, Logger } from '../types.ts';
 import { AccountAccessService } from '../runtime/account-service.ts';
 import { createAccountRpcHandler } from '../runtime/account-routes.ts';
-import { createConfigRpcHandler } from '../runtime/config-routes.ts';
+import { createConfigRpcHandler, type ConfigRpcOptions } from '../runtime/config-routes.ts';
 import { createMemeLibraryProvider } from '../runtime/meme-library.ts';
 import { openMemoryFolder } from '../runtime/memory-folder.ts';
 import { accountPortraitDirectory } from '../features/group-memory/portrait-path.ts';
@@ -35,7 +36,7 @@ import { createMemorySchedule, memoryScheduleIdentity, type MemoryScheduleHandle
 import { createMemoryWorkerHost } from '../features/group-memory/worker-host.ts';
 import { getProfileDir } from '../shared/index.ts';
 import { createModelOptionsProvider } from '../runtime/model-options.ts';
-import { registerPluginRpc } from '../rpc-carrier.ts';
+import { registerPluginRpc, type RpcHandlerHandoff } from '../rpc-carrier.ts';
 import { ACCOUNT_RPC_ENDPOINT, CONFIG_RPC_ENDPOINT } from '../shared/rpc-protocol.ts';
 import { describeCommands } from '../commands/index.ts';
 import { setupMiddlewares } from './middleware-setup.ts';
@@ -72,19 +73,24 @@ export async function bootstrapGateway(
   agents: DshAgentRegistry,
   config: ImQQBotConfig,
   logger: Logger,
+  connectionStatus = createConnectionStatus(),
+  configHandlerHandoff?: RpcHandlerHandoff,
 ): Promise<void> {
   const manager = new SessionManager(ctx, agents, config, logger);
 
   manager.accountAccess = new AccountAccessService(config, logger);
   // 配置端点：配置读写 + 配置页候选数据（命令清单、模型/预设）
-  registerPluginRpc(ctx, CONFIG_RPC_ENDPOINT, createConfigRpcHandler(logger, {
+  const configOptions: ConfigRpcOptions = {
     currentConfig: () => config as unknown as Record<string, unknown>,
     boundAppId: () => config.appId || null,
     commands: () => describeCommands({ manager, config, logger }),
     modelOptions: createModelOptionsProvider(ctx, logger),
     memeLibrary: createMemeLibraryProvider(ctx),
     openMemoryFolder,
-  }));
+  };
+  const configHandler = createConfigRpcHandler(logger, configOptions);
+  if (configHandlerHandoff === undefined) registerPluginRpc(ctx, CONFIG_RPC_ENDPOINT, configHandler);
+  else configHandlerHandoff.replace(configHandler);
   // 访问控制端点：配对码与名单
   registerPluginRpc(ctx, ACCOUNT_RPC_ENDPOINT, createAccountRpcHandler(manager.accountAccess));
   // ── 回合归属：入站登记 + 回合跟踪，出站/提问/审批/发文件共享同一投递目标解析 ──
@@ -102,6 +108,7 @@ export async function bootstrapGateway(
     userAgent,
     logger,
   } as ConstructorParameters<typeof QQBot>[0]);
+  connectionStatus.attach(bot);
   logger.info(`QQBot SDK initialized (UA: ${userAgent})`);
 
   // ── 中间件链 ──
@@ -377,6 +384,7 @@ export async function bootstrapGateway(
     .effect(() => {
       logger.info(`Starting bot (appId=${config.appId})`);
       bot.start().catch((err: unknown) => {
+        connectionStatus.recordStartFailure(err);
         logger.error(`Bot start failed: ${err instanceof Error ? err.message : String(err)}`);
       });
 

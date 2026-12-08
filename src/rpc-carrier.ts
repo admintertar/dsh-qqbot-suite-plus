@@ -23,6 +23,20 @@ export type RpcMethodHandler = (
   signal: AbortSignal,
 ) => Promise<RpcResult> | RpcResult;
 
+/** Replace the handler behind an already registered route, without registering that path twice. */
+export interface RpcHandlerHandoff {
+  handler: RpcMethodHandler;
+  replace(next: RpcMethodHandler): void;
+}
+
+export function createRpcHandlerHandoff(initial: RpcMethodHandler): RpcHandlerHandoff {
+  let current = initial;
+  return {
+    handler: (method, payload, signal) => current(method, payload, signal),
+    replace(next) { current = next; },
+  };
+}
+
 /** ctx.connection.fetch 的局部投影（宿主服务，inject 声明后读取） */
 interface ConnectionFetchLike {
   fetch: {

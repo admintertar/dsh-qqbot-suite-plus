@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { isPathAllowed, isWithinRoot, resolveAgentCwd } from './send-media.ts';
 
 const tempDirs: string[] = [];
@@ -83,6 +83,14 @@ describe('isWithinRoot / isPathAllowed（#94-4：符号链接绕过防护）', (
     expect(isPathAllowed(join(link, 's.txt'), config(true, [extra]), cwd)).toBe(false);
     expect(isPathAllowed(join(cwd, 'f.txt'), config(true, [extra]), join(cwd, 'f.txt'))).toBe(false);
     expect(isPathAllowed(secret, config(true, [outside]), cwd)).toBe(true);
+  });
+
+  it('extraRoots 展开家目录路径', () => {
+    const root = mkdtempSync(join(homedir(), '.qqbot-extra-root-'));
+    tempDirs.push(root);
+    const cwd = tempDir();
+    const homeRelativeRoot = `~/${relative(homedir(), root).replaceAll('\\', '/')}`;
+    expect(isPathAllowed(join(root, 'file.txt'), config(true, [homeRelativeRoot]), cwd)).toBe(true);
   });
 });
 

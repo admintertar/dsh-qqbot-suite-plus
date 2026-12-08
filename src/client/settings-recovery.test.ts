@@ -4,6 +4,7 @@ import { ACCOUNT_METHODS, CONFIG_METHODS, ACCOUNT_RPC_ENDPOINT, CONFIG_RPC_ENDPO
 import type { PairChallenge } from '../shared/pairing-protocol.ts';
 import type { ConfigWire } from './config-form-state.ts';
 import { ConfigPanel } from './config-panel.ts';
+import type { ComboboxOption } from './combobox-field.ts';
 import { PairClaimPanel } from './qq-pairing.ts';
 import { RpcError } from './rpc.ts';
 import { QQBotView } from './views.ts';
@@ -113,11 +114,16 @@ interface TestProps {
   children?: ReactNode;
   footer?: ReactNode;
   id?: string;
+  role?: string;
   disabled?: boolean;
   label?: string;
+  options?: readonly ComboboxOption[];
+  panelNotice?: string;
+  roots?: readonly string[];
   value?: string;
+  'aria-label'?: string;
   onClick?: () => void;
-  onChange?: (value: string | boolean) => void;
+  onChange?: (value: string | boolean | { target: { value: string } }) => void;
   onSubmit?: (event: { preventDefault(): void }) => void;
 }
 
@@ -276,6 +282,68 @@ describe('QQ settings recovery', () => {
     expect(writes[0]).toMatchObject({ expectedAppId: 'bot', provider: 'openai', model: 'gpt-4o' });
   });
 
+  it.each(['available', 'unavailable'])('sets and clears only the visual model when the catalog is %s', async catalog => {
+    vi.useFakeTimers();
+    const writes: Record<string, unknown>[] = [];
+    const previous = {
+      enabled: true, provider: 'old-provider', model: 'old-vision', defaultPrompt: 'Keep this prompt',
+      maxBytes: 8 * 1024 * 1024, maxTokens: 512, timeoutMs: 60_000,
+    };
+    let config: ConfigWire = {
+      appId: 'bot', provider: 'chat-provider', model: 'chat-model',
+      directProvider: 'private-provider', directModel: 'private-model',
+      groupProvider: 'group-provider', groupModel: 'group-model',
+      vision: previous,
+    };
+    rpcBus.dispatch = async (_endpoint, method, payload) => {
+      switch (method) {
+        case CONFIG_METHODS.configGet:
+          return { config };
+        case CONFIG_METHODS.modelOptions:
+          return { providers: [], presets: [] };
+        case CONFIG_METHODS.modelCatalog: {
+          if (catalog === 'unavailable') throw new RpcError('transport/network', 'catalog unavailable');
+          return { providers: [{ id: 'vision-provider', name: 'Vision Provider', models: [
+            { id: 'custom/path', name: 'Vision', inputModalities: ['text', 'image'] },
+          ] }] };
+        }
+        case CONFIG_METHODS.commands:
+          return { commands: [] };
+        case CONFIG_METHODS.configSet: {
+          writes.push(payload as Record<string, unknown>);
+          config = { ...config, ...payload as ConfigWire };
+          return { ok: true };
+        }
+        default:
+          return {};
+      }
+    };
+
+    const render = mount(() => ConfigPanel({ bindPhase: 'bound', appId: 'bot' }));
+    const visualModel = () => find(render(), props => props.id === 'imqq-vision-model')!.props;
+    const save = () => find(render(), props => !!props.onSubmit)!.props.onSubmit!({ preventDefault() {} });
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(visualModel().value).toBe('old-provider/old-vision');
+    if (catalog === 'available') {
+      const choice = visualModel().options![0]!;
+      expect(choice.hint).toBe('vision-provider/custom/path · 支持图片');
+      visualModel().onChange!(choice.value);
+    } else {
+      expect(visualModel().panelNotice).toContain('候选加载失败');
+      visualModel().onChange!('vision-provider/custom/path');
+    }
+    save();
+    await vi.advanceTimersByTimeAsync(0);
+    visualModel().onChange!('');
+    save();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toEqual([
+      { expectedAppId: 'bot', vision: { ...previous, provider: 'vision-provider', model: 'custom/path' } },
+      { expectedAppId: 'bot', vision: { ...previous, provider: '', model: '' } },
+    ]);
+  });
+
   it('saves independent TTS and ASR presets from the voice tab', async () => {
     vi.useFakeTimers();
     const writes: Record<string, unknown>[] = [];
@@ -373,6 +441,56 @@ describe('QQ settings recovery', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(writes[0]?.meme).toMatchObject({ enabled: true, packDir });
     expect(writes[0]?.sendFile).toMatchObject({ extraRoots: [packDir] });
+  });
+
+  it('edits extra send roots one at a time and keeps them as an array', async () => {
+    vi.useFakeTimers();
+    const writes: Record<string, unknown>[] = [];
+    let config: ConfigWire = {
+      appId: 'bot',
+      hostPathStyle: 'posix',
+      sendFile: { restrictPaths: true, extraRoots: ['legacy-relative', '~/legacy'], sendPresentedFiles: true, maxFiles: 4 },
+    };
+    rpcBus.dispatch = async (_endpoint, method, payload) => {
+      if (method === CONFIG_METHODS.configGet) return { config };
+      writes.push(payload);
+      config = { ...config, ...payload };
+      return { ok: true };
+    };
+    const render = mount(() => ConfigPanel({ bindPhase: 'waiting' }));
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const rootsList = () => {
+      const row = find(render(), props => props.roots !== undefined)!;
+      const component = row.type as (props: TestProps) => ReactNode;
+      return component(row.props);
+    };
+    const edit = (row: number, value: string) => find(rootsList(), props => props['aria-label'] === `额外文件目录 ${row}`)!
+      .props.onChange!({ target: { value } });
+    edit(2, 'D:\\wrong-host');
+    expect(find(rootsList(), props => props.id === 'imqq-extra-root-1-error')?.props.children).toContain('宿主上的绝对路径');
+    expect(find(render(), props => props.children === '保存')?.props.disabled).toBe(true);
+    find(render(), props => !!props.onSubmit)!.props.onSubmit!({ preventDefault() {} });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(0);
+
+    edit(2, '~/updated\t');
+    expect(find(rootsList(), props => props.id === 'imqq-extra-root-1-error')?.props.children).toContain('控制字符');
+    edit(2, '~/updated');
+    find(rootsList(), props => props.children === '添加目录')!.props.onClick!();
+    edit(3, ' /mnt/shared ');
+    find(rootsList(), props => props['aria-label'] === '删除额外文件目录 2')!.props.onClick!();
+    find(rootsList(), props => props.children === '添加目录')!.props.onClick!();
+    expect(find(render(), props => props.children === '保存')?.props.disabled).toBe(true);
+    expect(find(rootsList(), props => props.id === 'imqq-extra-root-2-error')?.props.children).toContain('请输入目录路径');
+    find(rootsList(), props => props['aria-label'] === '删除额外文件目录 3')!.props.onClick!();
+    expect(find(render(), props => props.children === '保存')?.props.disabled).toBe(false);
+
+    find(render(), props => !!props.onSubmit)!.props.onSubmit!({ preventDefault() {} });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes[0]?.sendFile).toMatchObject({ extraRoots: ['legacy-relative', '/mnt/shared'] });
+    expect(writes[0]).not.toHaveProperty('hostPathStyle');
   });
 
   it('keeps edits across all five settings tabs and saves them together', async () => {
