@@ -381,12 +381,42 @@ describe('QQ settings recovery', () => {
     render();
     await vi.advanceTimersByTimeAsync(0);
     find(render(), props => props.id === 'imqq-tab-group')!.props.onClick!();
+    find(render(), props => props.label === '启用群记忆')!.props.onChange!(true);
     const model = find(render(), props => props.label === '提取记忆模型');
     expect(model?.props.value).toBe('');
     model!.props.onChange!('magpie/auto/gpt-6.2-sol');
     find(render(), props => !!props.onSubmit)!.props.onSubmit!({ preventDefault() {} });
     await vi.advanceTimersByTimeAsync(0);
     expect(writes[0]?.groupMemory).toMatchObject({ extractionProvider: 'magpie', extractionModel: 'auto/gpt-6.2-sol' });
+  });
+
+  it('shows memory and chatter settings only while their features are enabled', async () => {
+    vi.useFakeTimers();
+    rpcBus.dispatch = async (_endpoint, method) => method === CONFIG_METHODS.configGet ? { config: {} } : { commands: [] };
+    const render = mount(() => ConfigPanel());
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    find(render(), props => props.id === 'imqq-tab-group')!.props.onClick!();
+
+    const label = (name: string) => find(render(), props => props.label === name);
+    const memoryRows = ['提取记忆模型', '记忆文件夹', '立即整理条数', '待整理队列大小', '整理间隔'];
+    const chatterRows = ['接话概率', '防抖合并时间', '最小回复间隔', '每小时回复上限', '每天回复上限', '过滤无效短消息'];
+    expect(memoryRows.some(name => label(name) !== undefined)).toBe(false);
+    expect(chatterRows.every(name => label(name) !== undefined)).toBe(true);
+
+    label('启用群记忆')!.props.onChange!(true);
+    expect(memoryRows.every(name => label(name) !== undefined)).toBe(true);
+    label('启用群记忆')!.props.onChange!(false);
+    expect(memoryRows.some(name => label(name) !== undefined)).toBe(false);
+
+    label('启用群聊频控')!.props.onChange!(false);
+    expect(chatterRows.some(name => label(name) !== undefined)).toBe(false);
+    expect(label('机器人附加 ID')).toBeDefined();
+    expect(label('合并转发仅处理文字')).toBeDefined();
+    expect(label('暂存消息上限')).toBeDefined();
+
+    label('启用群聊频控')!.props.onChange!(true);
+    expect(chatterRows.every(name => label(name) !== undefined)).toBe(true);
   });
 
   it('saves drawing supplier presets using only fields supported by the drawing schema', async () => {
