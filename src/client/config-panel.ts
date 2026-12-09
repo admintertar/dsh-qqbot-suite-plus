@@ -9,12 +9,12 @@
  *
  * 保留上游的回复、模型与提示词设置，并管理账号访问范围。
  */
-import { createElement, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Input, Switch, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
+import { createElement, createRef, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Button, IconChevronDownOutlineRegular, Input, Menu, Switch, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
 
 import { rpcCall, RpcError } from './rpc.ts';
 import { CONFIG_METHODS, CONFIG_RPC_ENDPOINT, RPC_ERROR_CODES, type ModelCatalogResult } from '../shared/rpc-protocol.ts';
-import { configDraft, configPatch, DEFAULT_ACCESS, isConfigDirty, modelRefOf, normalizeConfig, parseConfigDraft, parseModelRef, rebaseConfig, type AccessControlWire, type ConfigDraft, type ConfigWire, type DrawingConfigWire, type GateConfigWire, type GreetingConfigWire, type MemeConfigWire, type VoiceConfigWire } from './config-form-state.ts';
+import { configDraft, configPatch, DEFAULT_ACCESS, isConfigDirty, modelRefOf, normalizeConfig, parseConfigDraft, parseModelRef, rebaseConfig, type AccessControlWire, type ConfigDraft, type ConfigWire, type DrawingConfigWire, type GateConfigWire, type GreetingConfigWire, type MemeConfigWire, type PersonaWire, type VoiceConfigWire } from './config-form-state.ts';
 import type { MessageHandlingMode } from '../config.ts';
 import { GROUP_SAFE_PRESET } from '../shared/group-preset.ts';
 import { extraRootError, prepareExtraRoots, type HostPathStyle } from '../shared/extra-roots.ts';
@@ -55,6 +55,7 @@ const SETTINGS_TABS = [
   { id: 'basic', label: '基本设置' },
   { id: 'private', label: '私聊' },
   { id: 'group', label: '群聊' },
+  { id: 'persona', label: '人设' },
   { id: 'voice', label: '语音' },
   { id: 'drawing', label: '绘画' },
 ] as const;
@@ -110,7 +111,7 @@ function ToggleRow({ label, checked, onChange }: { label: string; checked: boole
   return createElement(SettingRow, { label }, createElement(Switch, { label, checked, onChange }));
 }
 
-function TextRow({ label, value, onChange, help, placeholder, multiline = false, secret = false }: {
+function TextRow({ label, value, onChange, help, placeholder, multiline = false, secret = false, maxLength }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -118,11 +119,12 @@ function TextRow({ label, value, onChange, help, placeholder, multiline = false,
   placeholder?: string;
   multiline?: boolean;
   secret?: boolean;
+  maxLength?: number;
 }): ReactNode {
   const id = useId();
   return createElement(SettingRow, { label, help, htmlFor: id },
     multiline
-      ? createElement('textarea', { id, className: 'imqb-cfg-textarea', 'aria-label': label, value, placeholder, rows: 3, onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value) })
+      ? createElement('textarea', { id, className: 'imqb-cfg-textarea', 'aria-label': label, value, placeholder, rows: 3, maxLength, onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value) })
       : createElement(Input, { id, className: 'imqb-cfg-input', 'aria-label': label, type: secret ? 'password' : 'text', value, placeholder, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(event.target.value) }),
   );
 }
@@ -194,16 +196,54 @@ function NumberRow({ label, value, onChange, minimum = 0, maximum, suffix }: {
   );
 }
 
-function SelectRow<Value extends string>({ label, value, options, onChange }: {
+function selectMenuElement<Value extends string>({ label, value, options, onChange, className, open, onToggle, onClose }: {
   label: string;
   value: Value;
   options: readonly { value: Value; label: string; disabled?: boolean }[];
   onChange: (value: Value) => void;
+  className?: string;
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
 }): ReactNode {
-  const id = useId();
-  return createElement(SettingRow, { label, htmlFor: id },
-    createElement('select', { id, className: 'imqb-cfg-select', 'aria-label': label, value, onChange: (event: React.ChangeEvent<HTMLSelectElement>) => onChange(event.target.value as Value) },
-      ...options.map(option => createElement('option', { key: option.value, value: option.value, disabled: option.disabled }, option.label))),
+  const trigger = createRef<HTMLButtonElement>();
+  const selectedLabel = options.find(option => option.value === value)?.label ?? options[0]?.label ?? '';
+  return createElement(Menu, {
+    open,
+    onClose,
+    items: options.map(option => ({ id: option.value, label: option.label, disabled: option.disabled })),
+    selectedId: value,
+    onSelect: id => {
+      trigger.current?.focus({ preventScroll: true });
+      onClose();
+      onChange(id as Value);
+    },
+    align: 'end',
+    portal: true,
+    className,
+    anchor: createElement('button', {
+      ref: trigger,
+      type: 'button',
+      className: 'imqb-cfg-select-trigger',
+      'aria-label': label,
+      'aria-haspopup': 'menu',
+      'aria-expanded': open,
+      onClick: onToggle,
+    }, selectedLabel, createElement(IconChevronDownOutlineRegular, { className: 'imqb-cfg-select-chevron' })),
+  });
+}
+
+function SelectRow<Value extends string>({ label, value, options, onChange, open, onToggle, onClose }: {
+  label: string;
+  value: Value;
+  options: readonly { value: Value; label: string; disabled?: boolean }[];
+  onChange: (value: Value) => void;
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}): ReactNode {
+  return createElement(SettingRow, { label },
+    selectMenuElement({ label, value, options, onChange, open, onToggle, onClose }),
   );
 }
 
@@ -319,6 +359,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   const [presetsLoading, setPresetsLoading] = useState(false);
   const [presetsError, setPresetsError] = useState(false);
   const [activeTab, setActiveTab] = useState<(typeof SETTINGS_TABS)[number]['id']>('basic');
+  const [openSelectMenu, setOpenSelectMenu] = useState<string | null>(null);
   const [{ chat: modelChoices, vision: visionChoices }, setCatalogOptions] = useState(EMPTY_MODEL_OPTIONS);
   const [modelChoicesLoading, setModelChoicesLoading] = useState(false);
   const [modelChoicesError, setModelChoicesError] = useState(false);
@@ -326,6 +367,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   const [memeStatusBusy, setMemeStatusBusy] = useState(false);
   const [memoryFolderBusy, setMemoryFolderBusy] = useState(false);
   const [memoryFolderError, setMemoryFolderError] = useState('');
+  const [selectedPersonaId, setSelectedPersonaId] = useState('');
   const openMemoryFolder = async (): Promise<void> => {
     setMemoryFolderBusy(true);
     setMemoryFolderError('');
@@ -565,6 +607,11 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   const invalidNewExtraRoot = prepareExtraRoots(form.sendFile?.extraRoots ?? [], baseline.sendFile?.extraRoots ?? [], form.hostPathStyle).error !== null;
   // 合并后的显示值：提供方/模型；仅提供方时保留尾部斜杠，便于继续输入模型名
   const modelRef = modelRefOf(form);
+  const personas = form.personas ?? [];
+  const personaNames = new Set(personas.map(persona => persona.name.trim()));
+  const invalidPersonaNames = personas.some(persona => persona.name.trim() === '') || personaNames.size !== personas.length;
+  const selectedPersona = personas.find(persona => persona.id === selectedPersonaId) ?? personas[0];
+  const personaOptions = [{ value: '', label: '不使用人设' }, ...personas.map(persona => ({ value: persona.id, label: persona.name }))];
   // 仅填了模型（提供方继承默认）且模型 id 自带斜杠：无法与「提供方/模型」区分
   const bareModelWithSlash = (form.provider ?? '') === '' && (form.model ?? '').includes('/');
   // 候选未就绪时不做目录外判断，避免加载期间误报
@@ -713,7 +760,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       createElement(NumberRow, { label: '会话闲置回收', value: Math.round((form.sessionIdleTimeout ?? 1_800_000) / 60_000), minimum: 0, maximum: Math.floor(Number.MAX_SAFE_INTEGER / 60_000), suffix: '分钟，0 表示不回收', onChange: value => patch('sessionIdleTimeout', value * 60_000) }),
       createElement(NumberRow, { label: '回合处理超时', value: Math.round((form.processingTimeoutMs ?? 1_800_000) / 60_000), minimum: 0, maximum: Math.floor(Number.MAX_SAFE_INTEGER / 60_000), suffix: '分钟，0 表示不超时', onChange: value => patch('processingTimeoutMs', value * 60_000) }),
       createElement(NumberRow, { label: '提问等待时间', value: Math.round((form.askTimeoutMs ?? 300_000) / 60_000), minimum: 1, suffix: '分钟', onChange: value => patch('askTimeoutMs', value * 60_000) }),
-      createElement(SelectRow<'off' | 'c2c' | 'all'>, { label: '非 QQ 回合主动推送', value: form.proactiveDelivery?.externalTurns ?? 'c2c', options: [
+      createElement(SelectRow<'off' | 'c2c' | 'all'>, { label: '非 QQ 回合主动推送', value: form.proactiveDelivery?.externalTurns ?? 'c2c', open: openSelectMenu === '非 QQ 回合主动推送', onToggle: () => setOpenSelectMenu(openSelectMenu === '非 QQ 回合主动推送' ? null : '非 QQ 回合主动推送'), onClose: () => setOpenSelectMenu(null), options: [
         { value: 'off', label: '关闭' }, { value: 'c2c', label: '仅私聊' }, { value: 'all', label: '私聊和群聊' },
       ], onChange: value => patch('proactiveDelivery', { externalTurns: value }) }),
       createElement(ToggleRow, { label: '富媒体下载与理解', checked: form.media?.enabled ?? true,
@@ -742,8 +789,8 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       access.c2cMode === 'allowlist' ? createElement(PairClaimPanel, { purpose: 'allow-c2c', title: '私聊白名单', enabled: bindPhase === 'bound', onChange: retry,
         hint: '生成配对码，让对方在私聊里直接发送此码加入白名单。' }) : null,
       createElement(ToggleRow, { label: '流式输出', checked: form.streaming ?? true, onChange: value => patch('streaming', value) }),
-      createElement(TextRow, { label: '私聊补充提示词', value: form.directPrompt ?? '', multiline: true,
-        onChange: value => patch('directPrompt', value) }),
+      createElement(SelectRow<string>, { label: '私聊人设', value: form.directPersonaId ?? '', open: openSelectMenu === '私聊人设', onToggle: () => setOpenSelectMenu(openSelectMenu === '私聊人设' ? null : '私聊人设'), onClose: () => setOpenSelectMenu(null), options: personaOptions,
+        onChange: value => patch('directPersonaId', value) }),
       createElement('div', { className: 'imqb-cfg-group-title' }, '主动问候'),
       createElement(ToggleRow, { label: '启用私聊主动问候', checked: greeting.enabled, onChange: value => updateGreeting({ enabled: value }) }),
       createElement(NumberRow, { label: '问候开始时间', value: greeting.quietStartHour, minimum: 0, maximum: 23, suffix: '时', onChange: value => updateGreeting({ quietStartHour: value }) }),
@@ -780,8 +827,8 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       createElement(TextRow, { label: '机器人附加 ID', value: gate.botIds.join('\n'), multiline: true,
         help: '每行一个，用于识别群消息中其他可响应的机器人 @。', onChange: value => updateGate({ botIds: value.split('\n') }) }),
       createElement(NumberRow, { label: '群聊历史条数', value: form.historyLimit ?? 10, minimum: 0, maximum: 100, onChange: value => patch('historyLimit', value) }),
-      createElement(TextRow, { label: '群聊补充提示词', value: form.groupPrompt ?? '', multiline: true,
-        onChange: value => patch('groupPrompt', value) }),
+      createElement(SelectRow<string>, { label: '群聊人设', value: form.groupPersonaId ?? '', open: openSelectMenu === '群聊人设', onToggle: () => setOpenSelectMenu(openSelectMenu === '群聊人设' ? null : '群聊人设'), onClose: () => setOpenSelectMenu(null), options: personaOptions,
+        onChange: value => patch('groupPersonaId', value) }),
       createElement('div', { className: 'imqb-cfg-group-title' }, '群记忆'),
       createElement(ToggleRow, { label: '启用群记忆', checked: groupMemory.enabled, onChange: enabled => patch('groupMemory', { ...groupMemory, enabled }) }),
       groupMemory.enabled && createElement('p', { className: 'imqb-cfg-hint' }, '记忆只收录通过上方「群聊访问」的群消息。选择「白名单」时仅收录名单中的群；「关闭」时不收录。普通群消息无需 @ 机器人。'),
@@ -838,11 +885,52 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
     );
   }
 
+  if (activeTab === 'persona') {
+    const updateSelectedPersona = (update: Partial<PersonaWire>): void => {
+      if (selectedPersona === undefined) return;
+      patch('personas', personas.map(persona => persona.id === selectedPersona.id ? { ...persona, ...update } : persona));
+    };
+    tabContent.push(
+      createElement('div', { className: 'imqb-cfg-group-title' }, '人设库'),
+      createElement('p', { className: 'imqb-cfg-hint' }, '人设是可复用的提示词来源。创建后可在私聊和群聊设置中分别选择；修改内容会应用到现有会话。'),
+      createElement(SettingRow, { label: '管理人设', help: '最多创建 50 个人设条目。人设名称不能重复。' },
+        createElement('div', { className: 'imqb-cfg-persona-manager' },
+          selectMenuElement({ label: '当前编辑的人设', value: selectedPersona?.id ?? '', open: openSelectMenu === '当前编辑的人设', onToggle: () => setOpenSelectMenu(openSelectMenu === '当前编辑的人设' ? null : '当前编辑的人设'), onClose: () => setOpenSelectMenu(null),
+            options: personas.length === 0 ? [{ value: '', label: '暂无人设', disabled: true }] : personas.map(persona => ({ value: persona.id, label: persona.name })),
+            className: 'imqb-cfg-persona-manager-select', onChange: setSelectedPersonaId }),
+          createElement(Button, { variant: 'outline', size: 'sm', type: 'button', disabled: busy || personas.length >= 50,
+            onClick: () => {
+              let suffix = personas.length + 1;
+              while (personas.some(existing => existing.name === `人设 ${suffix}`)) suffix += 1;
+              const persona = { id: globalThis.crypto.randomUUID(), name: `人设 ${suffix}`, content: '' };
+              patch('personas', [...personas, persona]);
+              setSelectedPersonaId(persona.id);
+            } }, '新建人设'),
+          selectedPersona === undefined ? createElement('p', { className: 'imqb-cfg-hint' }, '还没有人设。新建一个后即可编辑。') : null,
+          selectedPersona === undefined ? null : createElement(Button, { variant: 'ghost', size: 'sm', type: 'button', disabled: busy,
+            onClick: () => {
+              const nextPersonas = personas.filter(persona => persona.id !== selectedPersona.id);
+              patch('personas', nextPersonas);
+              if (form.directPersonaId === selectedPersona.id) patch('directPersonaId', '');
+              if (form.groupPersonaId === selectedPersona.id) patch('groupPersonaId', '');
+              setSelectedPersonaId(nextPersonas[0]?.id ?? '');
+            } }, '删除人设'),
+        ),
+      ),
+      invalidPersonaNames
+        ? createElement('p', { className: 'imqb-cfg-root-error', role: 'alert' }, '人设名称不能为空且不能重复。') : null,
+      selectedPersona === undefined ? null : createElement(TextRow, { label: '人设名称', value: selectedPersona.name, maxLength: 80,
+        onChange: value => updateSelectedPersona({ name: value }) }),
+      selectedPersona === undefined ? null : createElement(TextRow, { label: '人设内容', value: selectedPersona.content, multiline: true, maxLength: 20_000,
+        help: 'Markdown 格式，最多 20,000 个字符。', onChange: value => updateSelectedPersona({ content: value }) }),
+    );
+  }
+
   if (activeTab === 'voice') {
     tabContent.push(
       createElement(ToggleRow, { label: '启用语音工具', checked: voice.enabled, onChange: value => updateVoice({ enabled: value }) }),
       createElement('div', { className: 'imqb-cfg-group-title' }, '语音合成 TTS'),
-      createElement(SelectRow<string>, { label: '合成供应商', value: voice.ttsProvider ?? 'custom', options: voiceProviderOptions(voice.ttsProvider ?? 'custom'),
+      createElement(SelectRow<string>, { label: '合成供应商', value: voice.ttsProvider ?? 'custom', open: openSelectMenu === '合成供应商', onToggle: () => setOpenSelectMenu(openSelectMenu === '合成供应商' ? null : '合成供应商'), onClose: () => setOpenSelectMenu(null), options: voiceProviderOptions(voice.ttsProvider ?? 'custom'),
         onChange: value => {
           if (value !== 'custom' && !isBuiltinVoiceProvider(value)) return;
           const preset = value === 'custom' ? { ttsProtocol: 'openai' as const, ttsBaseUrl: '', ttsModel: '', ttsVoice: '', ttsFormat: 'mp3' } : ttsPresets[value];
@@ -850,12 +938,12 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
         } }),
       createElement(TextRow, { label: '服务地址', value: voice.ttsBaseUrl, placeholder: 'https://…', onChange: value => updateVoice({ ttsBaseUrl: value, ttsApiKey: undefined, ttsApiKeyConfigured: false }) }),
       createElement(TextRow, { label: '服务密钥', value: voice.ttsApiKey ?? '', placeholder: voice.ttsApiKeyConfigured ? '已配置，留空保持不变' : '填写此服务的 API Key', help: voice.ttsProvider === 'aliyun-token-plan' ? '使用 Token Plan 专属 API Key（sk-sp- 开头）。' : undefined, secret: true, onChange: value => updateVoice({ ttsApiKey: value }) }),
-      (voice.ttsProvider ?? 'custom') !== 'custom' ? null : createElement(SelectRow<VoiceConfigWire['ttsProtocol']>, { label: '协议', value: voice.ttsProtocol, options: [{ value: 'gptsovits', label: 'GPT-SoVITS' }, { value: 'openai', label: 'OpenAI 兼容' }, { value: 'fish-audio', label: 'Fish Audio' }, { value: 'volcengine', label: '豆包语音' }], onChange: value => updateVoice({ ttsProtocol: value }) }),
+      (voice.ttsProvider ?? 'custom') !== 'custom' ? null : createElement(SelectRow<VoiceConfigWire['ttsProtocol']>, { label: '协议', value: voice.ttsProtocol, open: openSelectMenu === '协议', onToggle: () => setOpenSelectMenu(openSelectMenu === '协议' ? null : '协议'), onClose: () => setOpenSelectMenu(null), options: [{ value: 'gptsovits', label: 'GPT-SoVITS' }, { value: 'openai', label: 'OpenAI 兼容' }, { value: 'fish-audio', label: 'Fish Audio' }, { value: 'volcengine', label: '豆包语音' }], onChange: value => updateVoice({ ttsProtocol: value }) }),
       createElement(TextRow, { label: voice.ttsProtocol === 'volcengine' ? 'TTS 资源 ID' : '模型', value: voice.ttsModel, onChange: value => updateVoice({ ttsModel: value }) }),
       createElement(TextRow, { label: '音色', placeholder: voice.ttsProtocol === 'fish-audio' ? '可选，Fish Audio 的 reference_id' : undefined, value: voice.ttsVoice, onChange: value => updateVoice({ ttsVoice: value }) }),
       createElement(TextRow, { label: '音频格式', value: voice.ttsFormat, onChange: value => updateVoice({ ttsFormat: value }) }),
       createElement('div', { className: 'imqb-cfg-group-title' }, '语音转写 ASR'),
-      createElement(SelectRow<string>, { label: '识别供应商', value: voice.asrProvider ?? 'custom', options: voiceProviderOptions(voice.asrProvider ?? 'custom'),
+      createElement(SelectRow<string>, { label: '识别供应商', value: voice.asrProvider ?? 'custom', open: openSelectMenu === '识别供应商', onToggle: () => setOpenSelectMenu(openSelectMenu === '识别供应商' ? null : '识别供应商'), onClose: () => setOpenSelectMenu(null), options: voiceProviderOptions(voice.asrProvider ?? 'custom'),
         onChange: value => {
           if (value !== 'custom' && !isBuiltinVoiceProvider(value)) return;
           const preset = value === 'custom' ? { asrBaseUrl: '', asrModel: '' } : asrPresets[value];
@@ -872,14 +960,14 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   if (activeTab === 'drawing') {
     tabContent.push(
       createElement(ToggleRow, { label: '启用绘画工具', checked: drawing.enabled, onChange: value => updateDrawing({ enabled: value }) }),
-      createElement(SelectRow<'custom' | keyof typeof drawingPresets>, { label: '绘画供应商', value: drawingProvider, options: [
+      createElement(SelectRow<'custom' | keyof typeof drawingPresets>, { label: '绘画供应商', value: drawingProvider, open: openSelectMenu === '绘画供应商', onToggle: () => setOpenSelectMenu(openSelectMenu === '绘画供应商' ? null : '绘画供应商'), onClose: () => setOpenSelectMenu(null), options: [
         { value: 'pipi', label: '皮皮智绘' }, { value: 'volc-plan', label: '火山方舟 Agent Plan' }, { value: 'custom', label: '自定义端点' },
       ], onChange: provider => updateDrawing({ ...(provider === 'custom' ? { baseUrl: '', model: '', size: '1024x1024', protocol: 'auto' } as const : drawingPresets[provider]), apiKey: undefined, apiKeyConfigured: false }) }),
       drawingProvider === 'custom' && createElement(TextRow, { label: '接口地址', value: drawing.baseUrl, placeholder: 'https://…/v1', onChange: value => updateDrawing({ baseUrl: value, apiKey: undefined, apiKeyConfigured: false }) }),
       createElement(TextRow, { label: 'API 密钥', value: drawing.apiKey ?? '', placeholder: drawing.apiKeyConfigured ? '已配置，留空保持不变' : '填写所选绘画供应商的 API Key', secret: true, onChange: value => updateDrawing({ apiKey: value }) }),
       createElement(TextRow, { label: '模型', value: drawing.model, help: drawingProvider === 'pipi' ? 'image-1 使用 GPT，image-2 使用 Grok。' : undefined, onChange: value => updateDrawing({ model: value }) }),
       createElement(TextRow, { label: '默认图片尺寸', value: drawing.size, placeholder: '1024x1024', onChange: value => updateDrawing({ size: value }) }),
-      drawingProvider === 'custom' && createElement(SelectRow<'auto' | 'images' | 'chat'>, { label: '生成协议', value: drawing.protocol, options: [
+      drawingProvider === 'custom' && createElement(SelectRow<'auto' | 'images' | 'chat'>, { label: '生成协议', value: drawing.protocol, open: openSelectMenu === '生成协议', onToggle: () => setOpenSelectMenu(openSelectMenu === '生成协议' ? null : '生成协议'), onClose: () => setOpenSelectMenu(null), options: [
         { value: 'auto', label: '自动尝试' }, { value: 'images', label: 'Images API' }, { value: 'chat', label: 'Chat Completions' },
       ], onChange: value => updateDrawing({ protocol: value }) }),
       createElement(NumberRow, { label: '请求超时', value: Math.round(drawing.timeoutMs / 1000), minimum: 3, maximum: 600, suffix: '秒', onChange: value => updateDrawing({ timeoutMs: value * 1000 }) }),
@@ -918,7 +1006,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
           variant: 'ghost', size: 'sm', disabled: busy || loading, onClick: retry,
         }, loading ? '刷新中…' : '刷新配置') : null,
         createElement(Button, { variant: 'ghost', size: 'sm', disabled: busy || !hasChanges, onClick: () => { replaceDraft({ baseline, form: baseline }); setResult(null); setDraftNotice(null); } }, '撤销修改'),
-        createElement(Button, { variant: 'primary', size: 'sm', type: 'submit', form: formId, disabled: busy || !hasChanges || invalidNewExtraRoot }, busy ? '保存中…' : '保存'),
+        createElement(Button, { variant: 'primary', size: 'sm', type: 'submit', form: formId, disabled: busy || !hasChanges || invalidNewExtraRoot || invalidPersonaNames }, busy ? '保存中…' : '保存'),
       ),
     ),
   );

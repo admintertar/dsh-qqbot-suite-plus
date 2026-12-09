@@ -2,7 +2,7 @@
 
 [English](./README_EN.md)
 
-`dsh-qqbot-suite-plus` 是面向 DeepSeek Harness 独立维护的 QQ Bot 插件。项目由腾讯官方 [dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot) 与 [dsh-qqbot-expands](https://github.com/TONG5395/dsh-qqbot-expands) 的公开源码整合、修改而来，在一个插件中维护 QQ 接入、五页统一设置，以及群聊频控、附件审批、私聊问候、表情包、语音和绘画功能。
+`dsh-qqbot-suite-plus` 是面向 DeepSeek Harness 独立维护的 QQ Bot 插件。项目由腾讯官方 [dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot) 与 [dsh-qqbot-expands](https://github.com/TONG5395/dsh-qqbot-expands) 的公开源码整合、修改而来，在一个插件中维护 QQ 接入、六页统一设置，以及群聊频控、附件审批、私聊问候、表情包、语音和绘画功能。
 
 本项目的 QQ 接入及扩展功能基于上述两个项目的公开源码修改和整合。请参阅各上游项目及其许可证。
 
@@ -19,7 +19,7 @@ npx @deepseek-ai/dsh plugin --profile qqbot-suite add "$((Get-Location).Path)"
 npx @deepseek-ai/dsh web --profile qqbot-suite
 ```
 
-打开 **设置 → DSH QQ Bot Suite**，在「基本设置」里扫码或手动绑定。按顺序切换 **基本设置 / 私聊 / 群聊 / 语音 / 绘画**，可以跨页编辑后统一保存。绑定与白名单成员操作单独确认。语音、绘画密钥只显示配置状态，留空保留原值。旧扩展的 `settings.json` 需对照手动迁移。
+打开 **设置 → DSH QQ Bot Suite**，在「基本设置」里扫码或手动绑定。六个设置页覆盖基本设置、私聊、群聊、人设、语音和绘画，可以跨页编辑后统一保存。私聊和群聊分别选择人设，人设页用于管理可复用的人设条目。绑定与白名单成员操作单独确认。语音、绘画密钥只显示配置状态，留空保留原值。旧扩展的 `settings.json` 需对照手动迁移。
 
 ## 配置项
 
@@ -32,8 +32,9 @@ npx @deepseek-ai/dsh web --profile qqbot-suite
 | `preset`              | string              | -                        | Agent preset id                           |
 | `cwd`                 | string              | `~/.dsh-qqbot/workspace` | Agent 工作目录；可在设置页修改，支持绝对路径或 `~` 开头         |
 | `requireMention`      | boolean             | `true`                   | 群聊是否需要 @bot 才触发                           |
-| `groupPrompt`         | string              | -                        | 群聊额外 system prompt                        |
-| `directPrompt`        | string              | -                        | 私聊额外 system prompt                        |
+| `personas`            | array               | `[]`                     | 可复用的人设库，设置页支持新建、编辑和删除                  |
+| `directPersonaId`     | string              | `''`                     | 私聊使用的人设 ID                                   |
+| `groupPersonaId`      | string              | `''`                     | 群聊使用的人设 ID                                   |
 | `textChunkLimit`      | number              | `4500`                   | 单条消息最大字符数                                 |
 | `streaming`           | boolean             | `true`                   | 是否启用流式输出（群聊始终不启用）                         |
 | `sessionIdleTimeout`  | number              | `1800000`                | 会话闲置超时(ms)，默认 30 分钟；`<=0` 表示不回收           |
@@ -148,7 +149,7 @@ sessionKey: `qqbot:${appId}:${scope}:${peerId}`，新会话铸造 UUID 会话 id
 
 解析策略：进程内复用 → 持久化恢复 → 全新创建。
 
-QQ 群聊和私聊的补充提示词按当前 Agent 作用域加载，恢复会话时继续使用对应场景的配置。
+QQ 群聊和私聊会按场景使用各自选中的人设，恢复会话时继续使用对应配置。
 
 ## 设计原则
 

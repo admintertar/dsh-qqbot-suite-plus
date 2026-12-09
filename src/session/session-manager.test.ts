@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import { ConfigSchema, type ImQQBotConfig } from '../config.ts';
+import { GROUP_TOOL_DENIED } from '../shared/group-preset.ts';
 import type { Logger, ReplyTarget } from '../types.ts';
 import type { DshAgent, DshAgentHandle, DshAgentRegistry } from './types.ts';
 
@@ -475,7 +476,7 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
    * 带 systemPrompt 替身的 agent：section/context 注册进 Map，disposer 从 Map 删除，
    * 用于观察 QQ prompt sections/contexts 的安装与释放。
    */
-  function promptAgent(id: string, opts: { failSection?: boolean } = {}) {
+  function promptAgent(id: string, opts: { failSection?: boolean; services?: Record<string, unknown> } = {}) {
     const sections = new Map<string, { name: string }>();
     const contexts = new Map<string, { name: string }>();
     const service = {
@@ -491,13 +492,13 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
     };
     const agent = {
       ...fakeAgent(id),
-      ctx: { get: (name: string) => (name === 'systemPrompt' ? service : undefined) },
+      ctx: { get: (name: string) => (name === 'systemPrompt' ? service : opts.services?.[name]) },
     } as unknown as DshAgent;
     return { agent, sections, contexts };
   }
 
   /** registry：create 产出带 prompt 替身的 agent，并让后续 get() 能复用它（live 路径） */
-  function promptRegistry(opts: { failSection?: boolean } = {}) {
+  function promptRegistry(opts: { failSection?: boolean; services?: Record<string, unknown> } = {}) {
     let live: DshAgent | undefined;
     const created: Array<{ agent: DshAgent; sections: Map<string, unknown>; contexts: Map<string, unknown> }> = [];
     const registry = {
@@ -513,13 +514,13 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
     return { registry, created };
   }
 
-  it('会话建立即注册 4 个 section + 2 个 context；remove() 全部释放', async () => {
+  it('会话建立即注册 2 个 section + 2 个 context；remove() 全部释放', async () => {
     const { registry, created } = promptRegistry();
     const manager = createManager(registry);
 
     await manager.getOrCreate('c2c', PEER, PEER, REPLY);
     expect(created).toHaveLength(1);
-    expect([...created[0].sections.keys()].sort()).toEqual(['qqbot:extra', 'qqbot:persona', 'qqbot:rules']);
+    expect([...created[0].sections.keys()].sort()).toEqual(['qqbot:persona', 'qqbot:rules']);
     expect([...created[0].contexts.keys()].sort()).toEqual(['qqbot:background', 'qqbot:turn-meta']);
 
     await manager.remove('c2c', PEER);
@@ -527,22 +528,97 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
     expect(created[0].contexts.size).toBe(0);
   });
 
-  it('extra section 惰性读取 config：改 directPrompt 即时生效，无需重装', async () => {
+  it('按私聊选择 ID 注入人设，并在选择或条目内容更新时即时生效', async () => {
     const { registry, created } = promptRegistry();
     const config = ConfigSchema({
       appId: APP_ID, appSecret: 'secret', provider: 'p', model: 'm',
       cwd: join(env.home, 'workspace'), sessionIdleTimeout: 0,
-      groupPrompt: 'OLD_GROUP', directPrompt: 'OLD_DIRECT',
+      personas: [
+        { id: 'direct', name: '私聊人设', content: '# 私聊人设\nOLD_DIRECT' },
+        { id: 'alternate', name: '另一个人设', content: 'ALTERNATE_PERSONA' },
+        { id: 'group', name: '群聊人设', content: 'GROUP_PERSONA' },
+      ],
+      directPersonaId: 'direct', groupPersonaId: 'group',
     } as ImQQBotConfig);
     const manager = new SessionManager(absentCtx(), registry as unknown as DshAgentRegistry, config, createLogger());
     managers.push(manager);
 
     await manager.getOrCreate('c2c', PEER, PEER, REPLY);
-    const extra = created[0].sections.get('qqbot:extra') as { text: () => string };
-    expect(extra.text()).toBe('OLD_DIRECT'); // c2c 会话读 directPrompt
+    const persona = created[0].sections.get('qqbot:persona') as { text: () => string };
+    expect(persona.text()).toContain('OLD_DIRECT');
+    expect(persona.text()).not.toContain('GROUP_PERSONA');
 
-    config.directPrompt = 'NEW_DIRECT'; // 热更新配置（Schema 代理可写）
-    expect(extra.text()).toBe('NEW_DIRECT');
+    config.directPersonaId = 'alternate';
+    expect(persona.text()).toBe('ALTERNATE_PERSONA');
+    config.personas[1]!.content = 'UPDATED_PERSONA';
+    expect(persona.text()).toBe('UPDATED_PERSONA');
+    config.directPersonaId = '';
+    expect(persona.text()).toBe('');
+  });
+
+  it('群聊会话使用群聊所选的人设', async () => {
+    const tools = {
+      definitions: () => [
+        'qqbot_send_file', 'qqbot_draw_image', 'qqbot_describe_image', 'qqbot_send_meme',
+        'qq_voice_say', 'qq_voice_stt', 'qq_voice_status',
+      ].map(name => ({ name })),
+      checkGuards: () => ({ reason: GROUP_TOOL_DENIED }),
+    };
+    const presets = {
+      resolve: async (id: string) => ({ id }),
+      mount: async () => {},
+      composedPreset: () => 'qqbot-suite-group-safe',
+    };
+    const { registry, created } = promptRegistry({ services: { tools } });
+    const groupCtx = {
+      get: (name: string) => name === 'sessionPersistence'
+        ? { stat: async () => undefined }
+        : name === 'agentPresets'
+          ? presets
+          : undefined,
+      on: vi.fn(),
+    } as unknown as Context;
+    const config = ConfigSchema({
+      appId: APP_ID, appSecret: 'secret', provider: 'p', model: 'm',
+      cwd: join(env.home, 'workspace'), sessionIdleTimeout: 0,
+      groupPreset: 'qqbot-suite-group-safe',
+      personas: [
+        { id: 'direct', name: '私聊人设', content: 'DIRECT_PERSONA' },
+        { id: 'group', name: '群聊人设', content: 'GROUP_PERSONA' },
+      ],
+      directPersonaId: 'direct', groupPersonaId: 'group',
+    } as ImQQBotConfig);
+    const manager = new SessionManager(groupCtx, registry as unknown as DshAgentRegistry, config, createLogger());
+    managers.push(manager);
+
+    await manager.getOrCreate('group', 'group-1', 'member-1', { scope: 'group', targetId: 'group-1', msgId: 'm1' });
+    const persona = created[0].sections.get('qqbot:persona') as { text: () => string };
+    expect(persona.text()).toBe('GROUP_PERSONA');
+  });
+
+  it('resume 会话同样挂载当前所选人设', async () => {
+    const sessionId = 'session-with-persona';
+    new PrefsStore().setSessionId(KEY, sessionId);
+    const { agent, sections } = promptAgent(sessionId);
+    const handle = { agent, dispose: vi.fn(async () => {}) } as DshAgentHandle;
+    const registry = {
+      get: vi.fn(() => undefined),
+      resume: vi.fn(async () => handle),
+      create: vi.fn(async () => handle),
+    };
+    const config = ConfigSchema({
+      appId: APP_ID, appSecret: 'secret', provider: 'p', model: 'm',
+      cwd: join(env.home, 'workspace'), sessionIdleTimeout: 0,
+      personas: [{ id: 'saved', name: '已保存人设', content: '# 已恢复的人设\nRESUMED_PERSONA' }],
+      directPersonaId: 'saved',
+    } as ImQQBotConfig);
+    const manager = new SessionManager(absentCtx(), registry as unknown as DshAgentRegistry, config, createLogger());
+    managers.push(manager);
+
+    await manager.getOrCreate('c2c', PEER, PEER, REPLY);
+
+    expect(registry.resume).toHaveBeenCalledOnce();
+    expect((sections.get('qqbot:persona') as { text: () => string }).text()).toContain('RESUMED_PERSONA');
   });
 
   it('live 复用：释放后的 agent 再次被 get() 命中时重新安装 prompt（WeakSet 实现下会永久丢失）', async () => {
@@ -562,7 +638,7 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
     expect(record.agent).toBe(agent);
     expect(registry.create).toHaveBeenCalledTimes(1); // 未重建 agent，纯复用
     // 关键回归：prompt 必须重新注册，而不是因"已安装"标记被跳过
-    expect(created[0].sections.size).toBe(3);
+    expect(created[0].sections.size).toBe(2);
     expect(created[0].contexts.size).toBe(2);
   });
 

@@ -15,6 +15,7 @@ import { presetCommand } from './preset.ts';
 import { statusCommand } from './status.ts';
 import { helpCommand } from './help.ts';
 import { pingCommand, versionCommand, stopCommand, meCommand } from './misc.ts';
+import { profileCommand } from './profile.ts';
 
 /**
  * 构建标准命令列表
@@ -32,6 +33,7 @@ export function buildCommandList(deps: CommandDeps): CategorizedCommand[] {
     pingCommand(),
     versionCommand(deps),
     meCommand(deps),
+    profileCommand(deps),
     statusCommand(deps),
   ];
 

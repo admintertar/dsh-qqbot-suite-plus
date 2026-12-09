@@ -161,7 +161,16 @@ export async function handleInbound(
   }
 
   // ── 构建 UserMessage → followup / steer ──
-  const content: ContentBlock[] = [{ type: 'text' as const, text: agentBody }];
+  let relationshipContext = '';
+  try {
+    relationshipContext = manager.personalRelationships?.renderContext(scope, peerId, msg.senderId) ?? '';
+  } catch (error) {
+    logger.warn(`personal relationship context unavailable: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const messageBody = relationshipContext
+    ? `${relationshipContext}\n\n${agentBody}`
+    : agentBody;
+  const content: ContentBlock[] = [{ type: 'text' as const, text: messageBody }];
 
   const message = createUserMessage({
     content,

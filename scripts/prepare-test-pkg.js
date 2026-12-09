@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const INTRANET_NAME = '@tencent/dsh-qqbot';
+const INTRANET_NAME = 'dsh-qqbot-suite-plus';
 
 // 1. 修改 package.json 的 name
 const pkgPath = join(root, 'package.json');

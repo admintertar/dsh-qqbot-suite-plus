@@ -25,6 +25,7 @@ import {
   GateConfigSchema,
   GreetingConfigSchema,
   MemeConfigSchema,
+  type PersonaConfig,
   VoiceConfigSchema,
 } from '../config.ts';
 import { CONFIG_METHODS, RPC_ERROR_CODES } from '../shared/rpc-protocol.ts';
@@ -67,8 +68,9 @@ const EDITABLE_CONFIG_SCHEMAS: Record<string, (value: unknown, previous?: unknow
   groupProvider: stringSchema('groupProvider'),
   groupModel: stringSchema('groupModel'),
 
-  groupPrompt: stringSchema('groupPrompt'),
-  directPrompt: stringSchema('directPrompt'),
+  personas: personasSchema,
+  directPersonaId: (v) => personaIdSchema(v, 'directPersonaId'),
+  groupPersonaId: (v) => personaIdSchema(v, 'groupPersonaId'),
   messageHandlingMode: messageHandlingModeSchema,
   access: (v) => AccessControlSchema(v as never),
   cwd: cwdSchema,
@@ -172,6 +174,32 @@ function booleanSchema(value: unknown, name: string): boolean {
   return value;
 }
 
+function personaIdSchema(value: unknown, name: string): string {
+  if (typeof value !== 'string' || value.length > 64 || value !== value.trim()) throw new TypeError(`${name} 必须是最多 64 个字符的字符串`);
+  return value;
+}
+
+function personasSchema(value: unknown): PersonaConfig[] {
+  if (!Array.isArray(value) || value.length > 50) throw new TypeError('personas 必须是最多 50 项的人设数组');
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  const personas = value.map((entry, index) => {
+    if (!isRecord(entry)) throw new TypeError(`personas[${index}] 必须是对象`);
+    const { id, name, content } = entry;
+    if (typeof id !== 'string' || id.trim().length === 0 || id !== id.trim() || id.length > 64) throw new TypeError(`personas[${index}].id 必须是 1~64 个非空字符`);
+    if (ids.has(id)) throw new TypeError(`人设 ID 重复: ${id}`);
+    ids.add(id);
+    if (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 80) throw new TypeError(`personas[${index}].name 必须是 1~80 个字符`);
+    const trimmedName = name.trim();
+    if (names.has(trimmedName)) throw new TypeError(`人设名称重复: ${trimmedName}`);
+    names.add(trimmedName);
+    if (typeof content !== 'string' || content.length > 20_000) throw new TypeError(`personas[${index}].content 不能超过 20000 个字符`);
+    if (Object.keys(entry).some(key => !['id', 'name', 'content'].includes(key))) throw new TypeError(`personas[${index}] 包含不支持的字段`);
+    return { id, name: trimmedName, content };
+  });
+  return personas;
+}
+
 function stringSchema(name: string): (value: unknown) => unknown {
   return (value) => {
     if (typeof value !== 'string') throw new TypeError(`${name} 必须是字符串`);
@@ -267,6 +295,9 @@ function handleConfigGet(options: ConfigRpcOptions): RpcResult {
     const { access, appId, revision } = readProfileAccessSnapshot(current.access, getProfileDir() ?? undefined, expectedAppId);
     return rpcOk({ config: {
       ...safe,
+      personas: Array.isArray(safe.personas) ? safe.personas : [],
+      directPersonaId: typeof safe.directPersonaId === 'string' ? safe.directPersonaId : '',
+      groupPersonaId: typeof safe.groupPersonaId === 'string' ? safe.groupPersonaId : '',
       hostPathStyle: HOST_PATH_STYLE,
       ...(safeVoice === undefined ? {} : { voice: safeVoice }),
       ...(safeDrawing === undefined ? {} : { drawing: safeDrawing }),
@@ -333,6 +364,15 @@ function handleConfigSet(payload: Record<string, unknown>, options: ConfigRpcOpt
       }
       return [key, check(key === 'access' ? value : mergeConfigValue(currentValue, value), currentValue)];
     }));
+    const resultingConfig = { ...current, ...validated };
+    const personas = Array.isArray(resultingConfig.personas) ? resultingConfig.personas as PersonaConfig[] : [];
+    const personaIds = new Set(personas.map(persona => persona.id));
+    for (const key of ['directPersonaId', 'groupPersonaId'] as const) {
+      const id = resultingConfig[key];
+      if (typeof id === 'string' && id !== '' && !personaIds.has(id)) {
+        throw new TypeError(`${key} 必须为空或引用人设库中的 ID`);
+      }
+    }
   } catch (err) {
     return rpcFailure('config/invalid', err instanceof TypeError ? err.message : String(err));
   }

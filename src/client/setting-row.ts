@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from 'react';
 
-/** Shared geometry for the five tabs, matching DSH General settings. */
+/** Shared geometry for the settings tabs, matching DSH General settings. */
 export function SettingRow({ label, help, htmlFor, children }: {
   label: string; help?: ReactNode; htmlFor?: string; children?: ReactNode;
 }): ReactNode {

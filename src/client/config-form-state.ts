@@ -11,6 +11,12 @@ type MediaConfigWire = MediaConfig;
 type VisionConfigWire = VisionConfig;
 type SendFileConfigWire = SendFileConfig;
 
+export interface PersonaWire {
+  id: string;
+  name: string;
+  content: string;
+}
+
 /** Keys are write-only. Reads carry a flag indicating whether a profile key exists. */
 export interface VoiceConfigWire extends Omit<VoiceConfig, 'ttsApiKey' | 'asrApiKey'> {
   ttsApiKey?: string;
@@ -61,8 +67,9 @@ export interface ConfigWire extends OptionalObjectConfigs {
   directModel?: string;
   groupProvider?: string;
   groupModel?: string;
-  groupPrompt?: string;
-  directPrompt?: string;
+  personas?: PersonaWire[];
+  directPersonaId?: string;
+  groupPersonaId?: string;
   messageHandlingMode?: MessageHandlingMode;
   access?: AccessControlWire;
   cwd?: string;
@@ -75,7 +82,7 @@ export interface ConfigWire extends OptionalObjectConfigs {
 }
 
 const EDITABLE_KEYS = ['access', 'requireMention', 'streaming', 'showToolResults', 'debug',
-  'provider', 'model', 'preset', 'groupPreset', 'directProvider', 'directModel', 'groupProvider', 'groupModel', 'groupPrompt', 'directPrompt', 'messageHandlingMode', 'cwd',
+  'provider', 'model', 'preset', 'groupPreset', 'directProvider', 'directModel', 'groupProvider', 'groupModel', 'personas', 'directPersonaId', 'groupPersonaId', 'messageHandlingMode', 'cwd',
   'groupMemory', 'gate', 'meme', 'voice', 'drawing', 'greeting', 'textChunkLimit', 'sessionIdleTimeout', 'maxQueue',
   'processingTimeoutMs', 'askTimeoutMs', 'historyLimit', 'media', 'vision', 'sendFile', 'proactiveDelivery'] as const;
 const ACCESS_KEYS = ['c2cMode', 'c2cAllow', 'groupMode', 'groupAllow', 'commandMode'] as const;
@@ -227,11 +234,33 @@ export function parseConfigDraft(value: unknown): ConfigDraft | undefined {
   const validConfig = (candidate: unknown): candidate is ConfigWire => {
     if (candidate === null || typeof candidate !== 'object') return false;
     const fields = candidate as Record<string, unknown>;
-    for (const key of ['appId', 'accessRevision', 'provider', 'model', 'preset', 'groupPreset', 'directProvider', 'directModel', 'groupProvider', 'groupModel', 'groupPrompt', 'directPrompt', 'cwd']) {
+    for (const key of ['appId', 'accessRevision', 'provider', 'model', 'preset', 'groupPreset', 'directProvider', 'directModel', 'groupProvider', 'groupModel', 'directPersonaId', 'groupPersonaId', 'cwd']) {
       if (fields[key] !== undefined && typeof fields[key] !== 'string') return false;
     }
     for (const key of ['requireMention', 'streaming', 'showToolResults', 'debug']) {
       if (fields[key] !== undefined && typeof fields[key] !== 'boolean') return false;
+    }
+    if (fields.personas !== undefined) {
+      if (!Array.isArray(fields.personas) || fields.personas.length > 50) return false;
+      const ids = new Set<string>();
+      const names = new Set<string>();
+      for (const persona of fields.personas) {
+        if (persona === null || typeof persona !== 'object' || Array.isArray(persona)) return false;
+        const item = persona as Record<string, unknown>;
+        if (typeof item.id !== 'string' || item.id.length === 0 || item.id.length > 64
+          || typeof item.name !== 'string' || item.name.trim().length === 0 || item.name.length > 80
+          || typeof item.content !== 'string' || item.content.length > 20_000
+          || ids.has(item.id) || names.has(item.name.trim())) return false;
+        ids.add(item.id);
+        names.add(item.name.trim());
+      }
+      for (const key of ['directPersonaId', 'groupPersonaId']) {
+        const selectedId = fields[key];
+        if (selectedId !== undefined && (typeof selectedId !== 'string' || (selectedId !== '' && !ids.has(selectedId)))) return false;
+      }
+    } else if (fields.directPersonaId !== undefined || fields.groupPersonaId !== undefined) {
+      if ((fields.directPersonaId !== undefined && fields.directPersonaId !== '')
+        || (fields.groupPersonaId !== undefined && fields.groupPersonaId !== '')) return false;
     }
     for (const key of ['groupMemory', 'gate', 'meme', 'voice', 'drawing', 'greeting', 'media', 'vision', 'sendFile', 'proactiveDelivery']) {
       if (fields[key] !== undefined && (fields[key] === null || typeof fields[key] !== 'object' || Array.isArray(fields[key]))) return false;

@@ -22,22 +22,33 @@ describe('config form draft reconciliation', () => {
     expect(configPatch(incoming, refreshed)).toEqual({ access: refreshed.access });
   });
 
-  it('preserves and submits upstream prompt edits while refreshing untouched model defaults', () => {
-    const initial = baseline();
-    const form = { ...initial, groupPrompt: 'keep my draft' };
+  it('preserves, rebases, and submits persona library and scope selections', () => {
+    const initial: ConfigWire = { ...baseline(), personas: [], directPersonaId: '', groupPersonaId: '' };
+    const personas = [{ id: 'orca', name: '蓝汐', content: '# 小鲸\n温柔地聊天' }];
+    const form = { ...initial, personas, directPersonaId: 'orca' };
     const incoming = { ...initial, model: 'new-default' };
 
     const refreshed = rebaseConfig(initial, form, incoming);
 
-    expect(refreshed.groupPrompt).toBe('keep my draft');
+    expect(refreshed.personas).toEqual(personas);
+    expect(refreshed.directPersonaId).toBe('orca');
     expect(refreshed.model).toBe('new-default');
-    expect(isConfigDirty(incoming, refreshed)).toBe(true);
-    expect(configPatch(initial, form)).toEqual({ groupPrompt: 'keep my draft' });
+    expect(configPatch(initial, form)).toEqual({ personas, directPersonaId: 'orca' });
+    expect(parseConfigDraft(configDraft(incoming, refreshed))?.form.personas).toEqual(personas);
+  });
+
+  it('rejects malformed persona library drafts and selected IDs', () => {
+    const valid = { ...baseline(), personas: [{ id: 'orca', name: '蓝汐', content: '温柔' }], directPersonaId: 'orca', groupPersonaId: '' };
+    expect(parseConfigDraft({ baseline: baseline(), form: { ...valid, personas: [{ id: 'orca', name: '', content: '' }] } })).toBeUndefined();
+    expect(parseConfigDraft({ baseline: baseline(), form: { ...valid, personas: [{ id: 'orca', name: '蓝汐', content: '温柔' }, { id: 'orca', name: '重复', content: '' }] } })).toBeUndefined();
+    expect(parseConfigDraft({ baseline: baseline(), form: { ...valid, directPersonaId: 'missing' } })).toBeUndefined();
+    expect(parseConfigDraft({ baseline: baseline(), form: { directPersonaId: 'orca', groupPersonaId: '' } })).toBeUndefined();
+    expect(parseConfigDraft({ baseline: baseline(), form: { ...valid, personas: [{ id: 'orca', name: '蓝汐', content: 'x'.repeat(20_001) }] } })).toBeUndefined();
   });
 
   it('clears a restored draft when a save completed before the client reloaded', () => {
     const initial = baseline();
-    const submitted = { ...initial, directPrompt: 'saved instruction' };
+    const submitted = { ...initial, directPersonaId: 'persona-a' };
     const restored = rebaseConfig(initial, submitted, submitted);
 
     expect(isConfigDirty(submitted, restored)).toBe(false);

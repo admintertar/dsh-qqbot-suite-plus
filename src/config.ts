@@ -187,10 +187,13 @@ export interface ImQQBotConfig {
   cwd?: string;
   /** 是否启用群消息 @mention 门控 */
   requireMention: boolean;
-  /** 群聊额外 system prompt */
-  groupPrompt?: string;
-  /** 私聊额外 system prompt */
-  directPrompt?: string;  /** 单条消息最大长度（QQ 限制约 5000 字符） */
+  /** 可供私聊和群聊选择的人设条目 */
+  personas: PersonaConfig[];
+  /** 私聊当前选用的人设 ID，空字符串表示不使用人设 */
+  directPersonaId: string;
+  /** 群聊当前选用的人设 ID，空字符串表示不使用人设 */
+  groupPersonaId: string;
+  /** 单条消息最大长度（QQ 限制约 5000 字符） */
   textChunkLimit: number;
   /** 是否启用流式输出（群聊始终不启用） */
   streaming: boolean;
@@ -232,6 +235,12 @@ export interface ImQQBotConfig {
   greeting: GreetingConfig;
   /** 群记忆配置 */
   groupMemory: GroupMemoryConfig;
+}
+
+export interface PersonaConfig {
+  id: string;
+  name: string;
+  content: string;
 }
 
 export const GateConfigSchema: Schema<GateConfig> = Schema.object({
@@ -409,8 +418,13 @@ export const ConfigSchema: Schema<ImQQBotConfig> = Schema.object({
   groupPreset: Schema.string().description('Group agent preset (default: qqbot-suite-group-safe)'),
   cwd: Schema.string().description('Agent working directory (default ~/.dsh-qqbot/workspace)'),
   requireMention: Schema.boolean().default(true).description('群聊是否需要@bot触发'),
-  groupPrompt: Schema.string().description('群聊额外system prompt'),
-  directPrompt: Schema.string().description('私聊额外system prompt'),
+  personas: Schema.array(Schema.object({
+    id: Schema.string().min(1).max(64),
+    name: Schema.string().min(1).max(80),
+    content: Schema.string().max(20_000),
+  })).max(50).default([]).description('可供私聊和群聊选择的人设库'),
+  directPersonaId: Schema.string().default('').description('私聊当前选用的人设 ID，留空表示不使用'),
+  groupPersonaId: Schema.string().default('').description('群聊当前选用的人设 ID，留空表示不使用'),
   textChunkLimit: Schema.number().default(4500).description('单条消息最大字符数'),
   streaming: Schema.boolean().default(true).description('是否启用流式输出（群聊始终不启用）'),
   sessionIdleTimeout: Schema.number().default(30 * 60 * 1000).description('会话闲置超时(ms)，<=0 不回收'),

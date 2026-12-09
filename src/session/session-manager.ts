@@ -1,6 +1,7 @@
 import { GROUP_SAFE_PRESET, GROUP_TOOL_DENIED } from '../shared/group-preset.ts';
 import { setQQSessionTitle, type SessionNameSource } from './session-title.ts';
 import { installQQPrompt, type QQPromptHandle } from '../prompt/install.ts';
+import { PersonalRelationshipStore } from '../features/personal-relationships/store.ts';
 /**
  * SessionManager — 管理 QQ peer → dsh Agent 的映射和生命周期
  *
@@ -96,6 +97,7 @@ export function latestCompletedPrefixBoundary(events: readonly unknown[]): numbe
 
 export class SessionManager {
   accountAccess?: import('../runtime/account-service.ts').AccountAccessService;
+  readonly personalRelationships: PersonalRelationshipStore;
   private sessions = new Map<string, SessionRecord>();
   /**
    * 同 key 正在进行的 getOrCreate（singleflight）。
@@ -139,6 +141,7 @@ export class SessionManager {
     this.agents = agents;
     this.config = config;
     this.logger = logger;
+    this.personalRelationships = new PersonalRelationshipStore(config.appId);
     this.host = createHostAdapter(ctx, logger);
     this.logger.info(`host adapter capabilities: ${this.host.capabilities.join(', ')}`);
     this.modelResolver = new ModelResolver(ctx, config, logger);
@@ -203,16 +206,17 @@ export class SessionManager {
 
   /**
    * 在 agent.ctx 上安装 QQ prompt（幂等、fail-soft）：失败仅 warn，不打断会话建立。
-   * TODO(split-2): personaCard / turnContext 由 inbound 接线，当前恒空。
+   * TODO(split-2): turnContext 由 inbound 接线，当前恒空。
    */
   private attachPrompt(agent: DshAgent, scope: ChatScope): void {
     if (this.promptHandles.has(agent)) return;
     if (!agent.ctx.get?.('systemPrompt')) return;
     try {
       this.promptHandles.set(agent, installQQPrompt(agent.ctx, {
-        scope,
-        personaCard: () => '',
-        extraPrompts: () => ({ group: this.config.groupPrompt, direct: this.config.directPrompt }),
+        persona: () => {
+          const personaId = scope === 'group' ? this.config.groupPersonaId : this.config.directPersonaId;
+          return this.config.personas.find((persona) => persona.id === personaId)?.content ?? '';
+        },
       }));
     } catch (err) {
       this.logger.warn(`qq prompt install failed (session keeps working without it): ${errorText(err)}`);
