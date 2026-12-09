@@ -51,7 +51,7 @@ export function versionCommand({ manager }: CommandDeps): CategorizedCommand {
       const { scope, peerId } = getScopePeer(ctx);
       const current = manager.getEffectiveModel(scope, peerId);
       const modelInfo = current ? `${current.provider}/${current.model}` : '宿主默认';
-      return `dsh-qqbot-suite v${PLUGIN_VERSION} | model: ${modelInfo}`;
+      return `dsh-qqbot-suite-plus v${PLUGIN_VERSION} | model: ${modelInfo}`;
     },
   };
 }
