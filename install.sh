@@ -6,15 +6,15 @@
 # 无需 DSH 源码，无需 workspace 链接。
 #
 # 用法：
-#   sh install.sh                                            # 安装默认包最新版本
-#   sh install.sh --version 0.2.0                            # 指定版本
+#   sh install.sh                                            # 从 GitHub 安装当前版本
+#   sh install.sh --version v0.2.0                           # 指定 Git ref
 #   sh install.sh --pkg @myorg/my-plugin                     # 指定包名
 #   sh install.sh --pkg @myorg/my-plugin --version 1.0.0     # 指定包名+版本
 #   sh install.sh --registry https://registry.npmmirror.com  # 指定 npm registry
 set -eu
 
 # ── 默认值 ──
-PACKAGE="dsh-qqbot-suite-plus"
+PACKAGE="github:admintertar/dsh-qqbot-suite-plus"
 VERSION=""
 REGISTRY=""
 PROFILE="qqbot"
@@ -42,8 +42,8 @@ while [ $# -gt 0 ]; do
       echo "用法: sh install.sh [选项]"
       echo
       echo "选项:"
-      echo "  --pkg <name>        指定 npm 包名 (默认: dsh-qqbot-suite-plus)"
-      echo "  --version <ver>     指定包版本 (默认: latest)"
+      echo "  --pkg <spec>        指定插件包名或 dsh 安装来源 (默认: GitHub 仓库)"
+      echo "  --version <ref>     指定 Git ref (默认: main)"
       echo "  --registry <url>    指定 npm registry"
       echo "  --profile <name>    指定 dsh profile 名 (默认: qqbot)"
       echo "  -h, --help          显示帮助"
@@ -73,7 +73,10 @@ fi
 # ── 构造安装标识 ──
 INSTALL_SPEC="$PACKAGE"
 if [ -n "$VERSION" ]; then
-  INSTALL_SPEC="${PACKAGE}@${VERSION}"
+  case "$PACKAGE" in
+    github:*) INSTALL_SPEC="${PACKAGE}#${VERSION}" ;;
+    *) INSTALL_SPEC="${PACKAGE}@${VERSION}" ;;
+  esac
 fi
 
 REGISTRY_ARG=""

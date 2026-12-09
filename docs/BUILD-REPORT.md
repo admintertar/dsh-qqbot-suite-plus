@@ -34,7 +34,7 @@
 这是一个 **DeepSeek Harness (DSH) 插件**，不是独立的 CLI 工具。
 
 ```
-dsh-qqbot-suite/
+dsh-qqbot-suite-plus/
 ├── src/
 │   ├── features/group-memory/     ← MVP 实现
 │   ├── gateway/                   ← QQ 网关
@@ -250,7 +250,7 @@ npm publish
 
 ```bash
 # 安装插件
-npm install dsh-qqbot-suite-plus
+dsh plugin --profile qqbot add github:admintertar/dsh-qqbot-suite-plus
 
 # 在 DSH 配置中加载
 # .dsh/skills/ 目录包含技能定义

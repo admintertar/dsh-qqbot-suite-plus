@@ -18,6 +18,9 @@ if (patchFile) {
   const patch = readFileSync(patchPath, 'utf8');
   writeFileSync(
     patchPath,
-    patch.replace(/name:\s*'dsh-qqbot-suite-plus'/, `name: '${INTRANET_NAME}'`),
+    patch.replace(/name:\s*'dsh-qqbot-suite-plus'/, `name: '${INTRANET_NAME}'`).replaceAll(
+      "resolve('dsh-qqbot-suite-plus/package.json')",
+      `resolve('${INTRANET_NAME}/package.json')`,
+    ),
   );
 }

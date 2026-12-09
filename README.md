@@ -2,7 +2,7 @@
 
 [English](./README_EN.md)
 
-`dsh-qqbot-suite` 是面向 DeepSeek Harness 独立维护的 QQ Bot 插件。项目由腾讯官方 [dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot) 与 [dsh-qqbot-expands](https://github.com/TONG5395/dsh-qqbot-expands) 的公开源码整合、修改而来，在一个插件中维护 QQ 接入、六页统一设置，以及群聊频控、附件审批、私聊问候、表情包、语音和绘画功能。
+`dsh-qqbot-suite-plus` 是面向 DeepSeek Harness 独立维护的 QQ Bot 插件。项目由腾讯官方 [dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot) 与 [dsh-qqbot-expands](https://github.com/TONG5395/dsh-qqbot-expands) 的公开源码整合、修改而来，在一个插件中维护 QQ 接入、六页统一设置，以及群聊频控、附件审批、私聊问候、表情包、语音和绘画功能。
 
 本项目的 QQ 接入及扩展功能基于上述两个项目的公开源码修改和整合。请参阅各上游项目及其许可证。
 

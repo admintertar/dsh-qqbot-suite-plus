@@ -2,7 +2,7 @@
 
 > [简体中文](./CHANGELOG.md)
 
-This file records significant dsh-qqbot-suite updates for dsh-qqbot-suite-plus from a product perspective, focusing on user-visible changes.
+This file records significant dsh-qqbot-suite-plus updates from a product perspective, focusing on user-visible changes.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 

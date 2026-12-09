@@ -2,7 +2,7 @@
 
 [简体中文](./README.md)
 
-`dsh-qqbot-suite` is an independently maintained QQ Bot plugin for DeepSeek Harness. It integrates and modifies public source code from Tencent's official [dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot) and [dsh-qqbot-expands](https://github.com/TONG5395/dsh-qqbot-expands), bringing QQ connectivity, six unified settings tabs, group rate control, attachment approvals, private-chat greetings, memes, voice and drawing into one plugin.
+`dsh-qqbot-suite-plus` is an independently maintained QQ Bot plugin for DeepSeek Harness. It integrates and modifies public source code from Tencent's official [dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot) and [dsh-qqbot-expands](https://github.com/TONG5395/dsh-qqbot-expands), bringing QQ connectivity, six unified settings tabs, group rate control, attachment approvals, private-chat greetings, memes, voice and drawing into one plugin.
 
 QQ connectivity and extension features are modified and integrated from the public source code of the two projects above. See each upstream project and its license.
 
