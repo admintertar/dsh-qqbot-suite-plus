@@ -63,6 +63,7 @@ export interface ConfigWire extends OptionalObjectConfigs {
   groupModel?: string;
   groupPrompt?: string;
   directPrompt?: string;
+  personaCard?: string;
   messageHandlingMode?: MessageHandlingMode;
   access?: AccessControlWire;
   cwd?: string;
@@ -75,7 +76,7 @@ export interface ConfigWire extends OptionalObjectConfigs {
 }
 
 const EDITABLE_KEYS = ['access', 'requireMention', 'streaming', 'showToolResults', 'debug',
-  'provider', 'model', 'preset', 'groupPreset', 'directProvider', 'directModel', 'groupProvider', 'groupModel', 'groupPrompt', 'directPrompt', 'messageHandlingMode', 'cwd',
+  'provider', 'model', 'preset', 'groupPreset', 'directProvider', 'directModel', 'groupProvider', 'groupModel', 'groupPrompt', 'directPrompt', 'personaCard', 'messageHandlingMode', 'cwd',
   'groupMemory', 'gate', 'meme', 'voice', 'drawing', 'greeting', 'textChunkLimit', 'sessionIdleTimeout', 'maxQueue',
   'processingTimeoutMs', 'askTimeoutMs', 'historyLimit', 'media', 'vision', 'sendFile', 'proactiveDelivery'] as const;
 const ACCESS_KEYS = ['c2cMode', 'c2cAllow', 'groupMode', 'groupAllow', 'commandMode'] as const;
@@ -227,7 +228,7 @@ export function parseConfigDraft(value: unknown): ConfigDraft | undefined {
   const validConfig = (candidate: unknown): candidate is ConfigWire => {
     if (candidate === null || typeof candidate !== 'object') return false;
     const fields = candidate as Record<string, unknown>;
-    for (const key of ['appId', 'accessRevision', 'provider', 'model', 'preset', 'groupPreset', 'directProvider', 'directModel', 'groupProvider', 'groupModel', 'groupPrompt', 'directPrompt', 'cwd']) {
+    for (const key of ['appId', 'accessRevision', 'provider', 'model', 'preset', 'groupPreset', 'directProvider', 'directModel', 'groupProvider', 'groupModel', 'groupPrompt', 'directPrompt', 'personaCard', 'cwd']) {
       if (fields[key] !== undefined && typeof fields[key] !== 'string') return false;
     }
     for (const key of ['requireMention', 'streaming', 'showToolResults', 'debug']) {

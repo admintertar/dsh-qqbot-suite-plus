@@ -133,4 +133,35 @@ describe('handleInbound 消息处理方式分派', () => {
     expect(agent.followup).not.toHaveBeenCalled();
     expect(agent.whenIdle).not.toHaveBeenCalled();
   });
+
+  it('为共享群会话的每条消息只注入当前发送者在当前群保存的资料', async () => {
+    const agent = makeAgent('idle');
+    const bodies: string[] = [];
+    vi.mocked(agent.followup).mockImplementation(message => {
+      const body = message as { content?: Array<{ text?: string }> };
+      bodies.push(body.content?.map(block => block.text ?? '').join('\n') ?? '');
+    });
+    const profiles = {
+      renderContext: vi.fn((_scope: string, peer: string, sender: string) => `${peer}:${sender}`),
+    };
+    const manager = {
+      getOrCreate: vi.fn(async () => ({ agent }) as SessionRecord),
+      personalRelationships: profiles,
+    } as unknown as SessionManager;
+    const config = { ...makeConfig('queue'), appId: 'app1' };
+    const deliver = (senderId: string) => handleInbound({
+      message: { kind: 'group', groupOpenid: 'group-a', senderId, content: `hello ${senderId}`, messageId: `m-${senderId}` },
+      state: {}, bot: { sendMarkdown: vi.fn(async () => {}) },
+    } as unknown as MiddlewareContext, manager, config, logger, inputs);
+
+    await deliver('member-a');
+    await deliver('member-b');
+
+    expect(profiles.renderContext).toHaveBeenNthCalledWith(1, 'group', 'group-a', 'member-a');
+    expect(profiles.renderContext).toHaveBeenNthCalledWith(2, 'group', 'group-a', 'member-b');
+    expect(bodies[0]).toContain('group-a:member-a');
+    expect(bodies[0]).not.toContain('group-a:member-b');
+    expect(bodies[1]).toContain('group-a:member-b');
+    expect(bodies[1]).not.toContain('group-a:member-a');
+  });
 });

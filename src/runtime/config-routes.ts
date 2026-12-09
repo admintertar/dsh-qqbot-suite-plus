@@ -69,6 +69,7 @@ const EDITABLE_CONFIG_SCHEMAS: Record<string, (value: unknown, previous?: unknow
 
   groupPrompt: stringSchema('groupPrompt'),
   directPrompt: stringSchema('directPrompt'),
+  personaCard: stringSchema('personaCard'),
   messageHandlingMode: messageHandlingModeSchema,
   access: (v) => AccessControlSchema(v as never),
   cwd: cwdSchema,
@@ -267,6 +268,7 @@ function handleConfigGet(options: ConfigRpcOptions): RpcResult {
     const { access, appId, revision } = readProfileAccessSnapshot(current.access, getProfileDir() ?? undefined, expectedAppId);
     return rpcOk({ config: {
       ...safe,
+      personaCard: typeof safe.personaCard === 'string' ? safe.personaCard : '',
       hostPathStyle: HOST_PATH_STYLE,
       ...(safeVoice === undefined ? {} : { voice: safeVoice }),
       ...(safeDrawing === undefined ? {} : { drawing: safeDrawing }),

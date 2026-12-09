@@ -250,7 +250,7 @@ npm publish
 
 ```bash
 # 安装插件
-npm install dsh-qqbot-suite
+npm install dsh-qqbot-suite-plus
 
 # 在 DSH 配置中加载
 # .dsh/skills/ 目录包含技能定义

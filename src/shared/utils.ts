@@ -89,6 +89,7 @@ function findProfileBySymlink(baseDir: string): string | null {
   }
   const match = (name: string): string | null => {
     const links = [
+      resolve(profilesRoot, name, 'node_modules', 'dsh-qqbot-suite-plus'),
       resolve(profilesRoot, name, 'node_modules', 'dsh-qqbot-suite'),
       resolve(profilesRoot, name, 'node_modules', 'qqbot-suite'),
       resolve(profilesRoot, name, 'node_modules', '@tencent-connect', 'dsh-qqbot'),

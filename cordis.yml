@@ -94,7 +94,7 @@
 
 # ── QQ Bot IM 驱动 ──
 - id: im-qqbot
-  name: 'dsh-qqbot-suite'
+  name: 'dsh-qqbot-suite-plus'
   config:
     appId: ${QQBOT_APPID}
     appSecret: ${QQBOT_SECRET}

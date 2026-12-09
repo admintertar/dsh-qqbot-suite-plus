@@ -115,8 +115,10 @@ interface TestProps {
   footer?: ReactNode;
   id?: string;
   role?: string;
+  className?: string;
   disabled?: boolean;
   label?: string;
+  maxLength?: number;
   options?: readonly ComboboxOption[];
   panelNotice?: string;
   roots?: readonly string[];
@@ -138,6 +140,13 @@ function find(tree: ReactNode, predicate: (props: TestProps) => boolean): ReactE
   if (!isValidElement<TestProps>(tree)) return undefined;
   if (predicate(tree.props)) return tree;
   return find(tree.props.children, predicate) ?? find(tree.props.footer, predicate);
+}
+
+function textContent(tree: ReactNode): string {
+  if (typeof tree === 'string' || typeof tree === 'number') return String(tree);
+  if (Array.isArray(tree)) return tree.map(textContent).join('');
+  if (!isValidElement<TestProps>(tree)) return '';
+  return textContent(tree.props.children);
 }
 
 afterEach(() => {
@@ -558,6 +567,32 @@ describe('QQ settings recovery', () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({ cwd: '~/suite', greeting: { greetings: ['你好', '晚安'] }, groupPrompt: '回答群成员', voice: { ttsVoice: 'new-voice' }, drawing: { size: '768x768' } });
     expect(writes[0]).not.toHaveProperty('access');
+  });
+
+  it('edits and saves the shared persona card from its own tab', async () => {
+    vi.useFakeTimers();
+    const writes: Record<string, unknown>[] = [];
+    let config: ConfigWire = { personaCard: '' };
+    rpcBus.dispatch = async (_endpoint, method, payload) => {
+      if (method === CONFIG_METHODS.configGet) return { config };
+      writes.push(payload);
+      config = { ...config, ...payload };
+      return { ok: true };
+    };
+    const render = mount(() => ConfigPanel({ bindPhase: 'waiting' }));
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    find(render(), props => props.id === 'imqq-tab-persona')!.props.onClick!();
+    const field = find(render(), props => props.label === '人设卡')!;
+    expect(field.props.value).toBe('');
+    expect(field.props.maxLength).toBe(20_000);
+    field.props.onChange!('## 说话风格〔私聊〕\n温柔但不黏人');
+    const preview = find(render(), props => props.className === 'imqb-cfg-persona-preview');
+    expect(preview).toBeDefined();
+    expect(textContent(preview!.props.children)).toContain('温柔但不黏人');
+    find(render(), props => !!props.onSubmit)!.props.onSubmit!({ preventDefault() {} });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toEqual([{ expectedAppId: null, personaCard: '## 说话风格〔私聊〕\n温柔但不黏人' }]);
   });
 
   it('keeps a valid code usable through a missing endpoint and stops on a confirmed end', async () => {

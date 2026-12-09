@@ -27,6 +27,7 @@ import { PairClaimPanel } from './qq-pairing.ts';
 import { useConfigPanelStyles } from './styles.ts';
 import { SettingRow } from './setting-row.ts';
 import { drawingPresets, drawingProviderFor } from '../shared/drawing-providers.ts';
+import { selectPersonaText } from '../prompt/persona.ts';
 
 /** 访问模式分段选择行 */
 function SegmentedRow<T extends string = AccessMode>({ label, help, value, options, onChange, disabled = false }: {
@@ -55,6 +56,7 @@ const SETTINGS_TABS = [
   { id: 'basic', label: '基本设置' },
   { id: 'private', label: '私聊' },
   { id: 'group', label: '群聊' },
+  { id: 'persona', label: '人设' },
   { id: 'voice', label: '语音' },
   { id: 'drawing', label: '绘画' },
 ] as const;
@@ -110,7 +112,7 @@ function ToggleRow({ label, checked, onChange }: { label: string; checked: boole
   return createElement(SettingRow, { label }, createElement(Switch, { label, checked, onChange }));
 }
 
-function TextRow({ label, value, onChange, help, placeholder, multiline = false, secret = false }: {
+function TextRow({ label, value, onChange, help, placeholder, multiline = false, secret = false, maxLength }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -118,11 +120,12 @@ function TextRow({ label, value, onChange, help, placeholder, multiline = false,
   placeholder?: string;
   multiline?: boolean;
   secret?: boolean;
+  maxLength?: number;
 }): ReactNode {
   const id = useId();
   return createElement(SettingRow, { label, help, htmlFor: id },
     multiline
-      ? createElement('textarea', { id, className: 'imqb-cfg-textarea', 'aria-label': label, value, placeholder, rows: 3, onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value) })
+      ? createElement('textarea', { id, className: 'imqb-cfg-textarea', 'aria-label': label, value, placeholder, rows: 3, maxLength, onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value) })
       : createElement(Input, { id, className: 'imqb-cfg-input', 'aria-label': label, type: secret ? 'password' : 'text', value, placeholder, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(event.target.value) }),
   );
 }
@@ -835,6 +838,22 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       createElement(NumberRow, { label: '审批提醒冷却时间', value: gate.files.noticeCooldownMs / 1000, maximum: 86_400, suffix: '秒', onChange: value => updateGate({ files: { noticeCooldownMs: value * 1000 } }) }),
       createElement(NumberRow, { label: '附件审批有效时间', value: Math.round(gate.files.approvalTtlMs / 60_000), minimum: 1, maximum: 1440, suffix: '分钟',
         onChange: value => updateGate({ files: { approvalTtlMs: value * 60_000 } }) }),
+    );
+  }
+
+  if (activeTab === 'persona') {
+    const personaCard = form.personaCard ?? '';
+    tabContent.push(
+      createElement('div', { className: 'imqb-cfg-group-title' }, '角色人设'),
+      createElement('p', { className: 'imqb-cfg-hint' }, '人设卡使用 Markdown。普通章节同时用于私聊和群聊，在标题中添加〔私聊〕或〔群聊〕可限定场景。修改后会应用到现有会话。'),
+      createElement(TextRow, { label: '人设卡', value: personaCard, multiline: true, maxLength: 20_000,
+        help: '最多 20,000 个字符。例：## 说话风格〔私聊〕',
+        onChange: value => patch('personaCard', value) }),
+      createElement('details', { className: 'imqb-cfg-persona-preview' },
+        createElement('summary', null, '预览场景筛选结果'),
+        ...(['group', 'c2c'] as const).map(scope => createElement('section', { key: scope },
+          createElement('h4', null, scope === 'group' ? '群聊' : '私聊'),
+          createElement('pre', null, selectPersonaText(personaCard, scope) || '此场景没有适用的人设章节。')))),
     );
   }
 

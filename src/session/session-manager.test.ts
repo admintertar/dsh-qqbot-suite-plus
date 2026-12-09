@@ -545,6 +545,53 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
     expect(extra.text()).toBe('NEW_DIRECT');
   });
 
+  it('create 会话挂载 personaCard，并在已打开会话中热更新和按场景筛选', async () => {
+    const { registry, created } = promptRegistry();
+    const config = ConfigSchema({
+      appId: APP_ID, appSecret: 'secret', provider: 'p', model: 'm',
+      cwd: join(env.home, 'workspace'), sessionIdleTimeout: 0,
+      personaCard: '# 共用人设\nOLD_SHARED\n## 群聊〔群聊〕\nGROUP_ONLY\n## 私聊〔私聊〕\nOLD_DIRECT',
+    } as ImQQBotConfig);
+    const manager = new SessionManager(absentCtx(), registry as unknown as DshAgentRegistry, config, createLogger());
+    managers.push(manager);
+
+    await manager.getOrCreate('c2c', PEER, PEER, REPLY);
+    const persona = created[0].sections.get('qqbot:persona') as { text: () => string };
+    expect(persona.text()).toContain('OLD_SHARED');
+    expect(persona.text()).toContain('OLD_DIRECT');
+    expect(persona.text()).not.toContain('GROUP_ONLY');
+
+    config.personaCard = '# 共用人设\nNEW_SHARED\n## 私聊〔私聊〕\nNEW_DIRECT';
+    await manager.getOrCreate('c2c', PEER, PEER, REPLY);
+    expect(persona.text()).toContain('NEW_SHARED');
+    expect(persona.text()).toContain('NEW_DIRECT');
+    expect(persona.text()).not.toContain('OLD_SHARED');
+  });
+
+  it('resume 会话同样挂载当前 personaCard', async () => {
+    const sessionId = 'session-with-persona';
+    new PrefsStore().setSessionId(KEY, sessionId);
+    const { agent, sections } = promptAgent(sessionId);
+    const handle = { agent, dispose: vi.fn(async () => {}) } as DshAgentHandle;
+    const registry = {
+      get: vi.fn(() => undefined),
+      resume: vi.fn(async () => handle),
+      create: vi.fn(async () => handle),
+    };
+    const config = ConfigSchema({
+      appId: APP_ID, appSecret: 'secret', provider: 'p', model: 'm',
+      cwd: join(env.home, 'workspace'), sessionIdleTimeout: 0,
+      personaCard: '# 已恢复的人设\nRESUMED_PERSONA',
+    } as ImQQBotConfig);
+    const manager = new SessionManager(absentCtx(), registry as unknown as DshAgentRegistry, config, createLogger());
+    managers.push(manager);
+
+    await manager.getOrCreate('c2c', PEER, PEER, REPLY);
+
+    expect(registry.resume).toHaveBeenCalledOnce();
+    expect((sections.get('qqbot:persona') as { text: () => string }).text()).toContain('RESUMED_PERSONA');
+  });
+
   it('live 复用：释放后的 agent 再次被 get() 命中时重新安装 prompt（WeakSet 实现下会永久丢失）', async () => {
     const { registry, created } = promptRegistry();
     const manager = createManager(registry);

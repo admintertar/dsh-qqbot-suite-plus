@@ -2,7 +2,7 @@
 
 > [English](./CHANGELOG_EN.md)
 
-本文件从产品视角记录 dsh-qqbot-suite 的重要更新，聚焦用户可感知的变化。
+本文件从产品视角记录 dsh-qqbot-suite-plus 的重要更新，聚焦用户可感知的变化。
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)。
 

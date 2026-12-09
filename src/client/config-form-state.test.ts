@@ -35,6 +35,22 @@ describe('config form draft reconciliation', () => {
     expect(configPatch(initial, form)).toEqual({ groupPrompt: 'keep my draft' });
   });
 
+  it('preserves, rebases, and submits persona-card drafts', () => {
+    const initial = { ...baseline(), personaCard: '' };
+    const form = { ...initial, personaCard: '# 小鲸\n温柔地聊天' };
+    const incoming = { ...initial, model: 'new-default' };
+
+    const refreshed = rebaseConfig(initial, form, incoming);
+
+    expect(refreshed.personaCard).toBe(form.personaCard);
+    expect(configPatch(initial, form)).toEqual({ personaCard: form.personaCard });
+    expect(parseConfigDraft(configDraft(incoming, refreshed))?.form.personaCard).toBe(form.personaCard);
+  });
+
+  it('rejects malformed persisted persona-card drafts', () => {
+    expect(parseConfigDraft({ baseline: baseline(), form: { personaCard: 42 } })).toBeUndefined();
+  });
+
   it('clears a restored draft when a save completed before the client reloaded', () => {
     const initial = baseline();
     const submitted = { ...initial, directPrompt: 'saved instruction' };

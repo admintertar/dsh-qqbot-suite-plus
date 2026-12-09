@@ -3,6 +3,11 @@ import { ConfigSchema } from './config.ts';
 import { MESSAGE_HANDLING_MODES } from './shared/message-handling-mode.ts';
 
 describe('ConfigSchema 默认值（内层外层默认必须对齐：#94-1 不变量）', () => {
+  it('旧配置未提供人设卡时默认为空，也保留显式卡片', () => {
+    expect(ConfigSchema({}).personaCard).toBe('');
+    expect(ConfigSchema({ personaCard: '# 小鲸\n温柔地聊天' }).personaCard).toBe('# 小鲸\n温柔地聊天');
+  });
+
   it('defaults memory extraction to the group model for omitted and existing configs', () => {
     for (const input of [{}, { groupMemory: { enabled: true } }]) {
       expect(ConfigSchema(input).groupMemory).toMatchObject({ extractionProvider: '', extractionModel: '' });

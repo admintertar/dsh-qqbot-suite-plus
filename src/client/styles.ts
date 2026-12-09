@@ -159,6 +159,11 @@ const CONFIG_PANEL_CSS = `
 .imqb-cfg-label { font-size: 14px; font-weight: 400; line-height: 22px; color: var(--dsw-alias-label-primary); }
 .imqb-cfg-help { margin: 0; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
 .imqb-cfg-hint { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.imqb-cfg-persona-preview { margin: 8px 0 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 10px 12px; color: var(--dsw-alias-label-primary); }
+.imqb-cfg-persona-preview summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.imqb-cfg-persona-preview section { margin-top: 12px; }
+.imqb-cfg-persona-preview h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+.imqb-cfg-persona-preview pre { margin: 0; padding: 10px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-2); font: inherit; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .imqb-cfg-textarea { box-sizing: border-box; width: 100%; min-height: 68px; padding: 8px 12px; resize: vertical; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-3); font: inherit; color: var(--dsw-alias-label-primary); line-height: 1.5; }
 .imqb-cfg-textarea:focus-visible { outline: 2px solid var(--dsw-alias-label-secondary); outline-offset: 2px; }
 .imqb-cfg-roots { display: flex; width: 100%; min-width: 0; flex-direction: column; align-items: stretch; gap: 8px; }

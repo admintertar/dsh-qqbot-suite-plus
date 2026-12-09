@@ -87,6 +87,11 @@ describe('config rpc handler', () => {
     expect(JSON.stringify(result)).not.toMatch(/SECRET|retired\.example/);
   });
 
+  it('config.get returns an empty default persona card for older stored configurations', async () => {
+    const { call } = createHarness({ currentConfig: () => ({ appId: 'account' }) });
+    expect(await call(CONFIG_METHODS.configGet)).toMatchObject({ ok: true, value: { config: { personaCard: '' } } });
+  });
+
   it('rejects a previous account revision after credentials change even when the access settings match', async () => {
     profileDirState.dir = mkdtempSync(join(tmpdir(), 'qq-access-rebind-'));
     const initial = readProfileAccess(undefined);
@@ -167,6 +172,16 @@ describe('config rpc handler', () => {
       access: { c2cMode: 'allowlist', c2cAllow: ['u1'], groupMode: 'open', groupAllow: [] },
     });
     expect(result).toEqual({ ok: true, value: { ok: true, message: '配置已保存，插件将自动重载（进行中的机器人会话将重置）' } });
+  });
+
+  it('saves a persona card through config RPC and enforces the 20000-character limit', async () => {
+    const onUpdateConfig = vi.fn(() => true);
+    const { call } = createHarness({ currentConfig: () => ({ appId: 'account' }), onUpdateConfig });
+    const personaCard = '# 小鲸\n' + '温柔地聊天。'.repeat(100);
+    expect(await call(CONFIG_METHODS.configSet, { personaCard })).toMatchObject({ ok: true });
+    expect(onUpdateConfig).toHaveBeenCalledWith({ personaCard });
+    expect(await call(CONFIG_METHODS.configSet, { personaCard: 'x'.repeat(20_001) }))
+      .toMatchObject({ ok: false, error: { code: 'config/invalid', message: expect.stringContaining('过长') } });
   });
 
   it('saves the group memory opt-in and opt-out through the profile RPC', async () => {
