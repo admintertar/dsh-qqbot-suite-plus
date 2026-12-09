@@ -2,7 +2,7 @@
 
 [简体中文](./README.md)
 
-`dsh-qqbot-suite` is an independently maintained QQ Bot plugin for DeepSeek Harness. It integrates and modifies public source code from Tencent's official [dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot) and [dsh-qqbot-expands](https://github.com/TONG5395/dsh-qqbot-expands), bringing QQ connectivity, five unified settings tabs, group rate control, attachment approvals, private-chat greetings, memes, voice and drawing into one plugin.
+`dsh-qqbot-suite` is an independently maintained QQ Bot plugin for DeepSeek Harness. It integrates and modifies public source code from Tencent's official [dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot) and [dsh-qqbot-expands](https://github.com/TONG5395/dsh-qqbot-expands), bringing QQ connectivity, six unified settings tabs, group rate control, attachment approvals, private-chat greetings, memes, voice and drawing into one plugin.
 
 QQ connectivity and extension features are modified and integrated from the public source code of the two projects above. See each upstream project and its license.
 
@@ -19,7 +19,7 @@ npx @deepseek-ai/dsh plugin --profile qqbot-suite add "$((Get-Location).Path)"
 npx @deepseek-ai/dsh web --profile qqbot-suite
 ```
 
-Open **Settings → DSH QQ Bot Suite** and bind the account under 基本设置 (Basic). The five tabs cover Basic, Private Chat, Group Chat, Voice and Drawing. A single Save applies the form edits across tabs. Account binding and roster actions have separate controls. Voice and drawing keys show only their configured status. Leaving them blank preserves the existing keys. Previous extension settings from `settings.json` can be migrated manually.
+Open **Settings → DSH QQ Bot Suite** and bind the account under 基本设置 (Basic). The six tabs cover Basic, Private Chat, Group Chat, Persona, Voice and Drawing. Manage reusable persona entries in the Persona tab, then select one independently for direct chats and group chats. A single Save applies the form edits across tabs. Account binding and roster actions have separate controls. Voice and drawing keys show only their configured status. Leaving them blank preserves the existing keys. Previous extension settings from `settings.json` can be migrated manually.
 
 ## Configuration
 
@@ -32,8 +32,9 @@ Open **Settings → DSH QQ Bot Suite** and bind the account under 基本设置 (
 | `preset` | string | - | Agent preset id |
 | `cwd` | string | `~/.dsh-qqbot/workspace` | Agent working directory; editable in settings, accepts an absolute path or one starting with `~` |
 | `requireMention` | boolean | `true` | Whether group messages require @bot to trigger |
-| `groupPrompt` | string | - | Extra system prompt for group chats |
-| `directPrompt` | string | - | Extra system prompt for direct chats |
+| `personas` | array | `[]` | Reusable persona library, managed in settings |
+| `directPersonaId` | string | `''` | Persona ID selected for direct chats |
+| `groupPersonaId` | string | `''` | Persona ID selected for group chats |
 | `textChunkLimit` | number | `4500` | Max chars per message |
 | `streaming` | boolean | `true` | Enable streaming output (always disabled in groups) |
 | `sessionIdleTimeout` | number | `1800000` | Session idle timeout (ms), default 30 min; `<=0` disables eviction |

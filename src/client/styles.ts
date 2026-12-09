@@ -144,7 +144,11 @@ const CONFIG_PANEL_CSS = `
 
 .imqb-cfg-quantity { display: flex; justify-content: flex-end; align-items: center; min-width: 0; gap: 8px; }
 .imqb-cfg-number { width: 84px; }
-.imqb-cfg-select { box-sizing: border-box; max-width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-label-primary); font: inherit; }
+.imqb-cfg-select-trigger { display: inline-flex; box-sizing: border-box; max-width: 100%; min-width: 124px; height: 36px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 14px; border: 0; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); font: inherit; font-size: 14px; line-height: 22px; text-align: left; cursor: pointer; }
+.imqb-cfg-select-trigger:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.imqb-cfg-select-trigger:focus-visible { outline: 2px solid var(--dsw-alias-label-secondary); outline-offset: 2px; }
+.imqb-cfg-select-chevron { flex: none; }
+.imqb-cfg-select-trigger .imqb-cfg-select-chevron { width: 14px; height: 14px; }
 .imqb-cfg-fields { width: 100%; max-width: 100%; border: 0; padding: 0; margin: 0; min-width: 0; box-sizing: border-box; }
 .imqb-cfg-group-title {
   padding: 14px 0 2px; font-size: 12px; font-weight: 600; line-height: 18px;
@@ -159,11 +163,8 @@ const CONFIG_PANEL_CSS = `
 .imqb-cfg-label { font-size: 14px; font-weight: 400; line-height: 22px; color: var(--dsw-alias-label-primary); }
 .imqb-cfg-help { margin: 0; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
 .imqb-cfg-hint { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
-.imqb-cfg-persona-preview { margin: 8px 0 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 10px 12px; color: var(--dsw-alias-label-primary); }
-.imqb-cfg-persona-preview summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 12px; }
-.imqb-cfg-persona-preview section { margin-top: 12px; }
-.imqb-cfg-persona-preview h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
-.imqb-cfg-persona-preview pre { margin: 0; padding: 10px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-2); font: inherit; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.imqb-cfg-persona-manager { display: flex; width: 100%; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.imqb-cfg-persona-manager-select { flex: 1 1 180px; }
 .imqb-cfg-textarea { box-sizing: border-box; width: 100%; min-height: 68px; padding: 8px 12px; resize: vertical; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-3); font: inherit; color: var(--dsw-alias-label-primary); line-height: 1.5; }
 .imqb-cfg-textarea:focus-visible { outline: 2px solid var(--dsw-alias-label-secondary); outline-offset: 2px; }
 .imqb-cfg-roots { display: flex; width: 100%; min-width: 0; flex-direction: column; align-items: stretch; gap: 8px; }

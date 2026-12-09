@@ -3,9 +3,17 @@ import { ConfigSchema } from './config.ts';
 import { MESSAGE_HANDLING_MODES } from './shared/message-handling-mode.ts';
 
 describe('ConfigSchema 默认值（内层外层默认必须对齐：#94-1 不变量）', () => {
-  it('旧配置未提供人设卡时默认为空，也保留显式卡片', () => {
-    expect(ConfigSchema({}).personaCard).toBe('');
-    expect(ConfigSchema({ personaCard: '# 小鲸\n温柔地聊天' }).personaCard).toBe('# 小鲸\n温柔地聊天');
+  it('人设库和私聊、群聊选择默认为空，也保留显式配置', () => {
+    expect(ConfigSchema({})).toMatchObject({ personas: [], directPersonaId: '', groupPersonaId: '' });
+    expect(ConfigSchema({
+      personas: [{ id: 'persona-a', name: '小鲸', content: '温柔地聊天' }],
+      directPersonaId: 'persona-a',
+      groupPersonaId: '',
+    })).toMatchObject({
+      personas: [{ id: 'persona-a', name: '小鲸', content: '温柔地聊天' }],
+      directPersonaId: 'persona-a',
+      groupPersonaId: '',
+    });
   });
 
   it('defaults memory extraction to the group model for omitted and existing configs', () => {

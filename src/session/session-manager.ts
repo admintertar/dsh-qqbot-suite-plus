@@ -213,9 +213,10 @@ export class SessionManager {
     if (!agent.ctx.get?.('systemPrompt')) return;
     try {
       this.promptHandles.set(agent, installQQPrompt(agent.ctx, {
-        scope,
-        personaCard: () => this.config.personaCard ?? '',
-        extraPrompts: () => ({ group: this.config.groupPrompt, direct: this.config.directPrompt }),
+        persona: () => {
+          const personaId = scope === 'group' ? this.config.groupPersonaId : this.config.directPersonaId;
+          return this.config.personas.find((persona) => persona.id === personaId)?.content ?? '';
+        },
       }));
     } catch (err) {
       this.logger.warn(`qq prompt install failed (session keeps working without it): ${errorText(err)}`);

@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_TEXT } from './rules.ts';
-import { parsePersonaSections, selectPersonaText, roleSectionReport } from './persona.ts';
-import { selectExtraPrompt, EXTRA_MAX_CHARS } from './extra.ts';
 import { relTime, clockOf, turnMetaText } from './turn-meta.ts';
 import { assembleUserBlocks } from './user-blocks.ts';
 
@@ -12,45 +10,6 @@ describe('prompt rules', () => {
     expect(RULES_TEXT).not.toContain('工具');
     expect(RULES_TEXT).not.toContain('编造');
     expect(RULES_TEXT).not.toContain('回复');
-  });
-});
-
-describe('persona role-card', () => {
-  const card = ['# 你是谁', '你是鲸鱼。', '', '## 群聊补充 〔群聊〕', '群里别刷屏。', '', '## 私聊补充 〔私聊〕', '私聊可以更直接。'].join('\n');
-  it('parses sections with mode tags', () => {
-    const sections = parsePersonaSections(card);
-    expect(sections.map(s => s.mode)).toEqual(['all', 'group', 'c2c']);
-    expect(sections[1].heading).toBe('群聊补充'); // tag stripped
-  });
-  it('selects only applicable sections and strips tags', () => {
-    const group = selectPersonaText(card, 'group');
-    expect(group).toContain('你是鲸鱼');
-    expect(group).toContain('群里别刷屏');
-    expect(group).not.toContain('私聊可以更直接');
-    expect(group).not.toContain('〔群聊〕');
-    const c2c = selectPersonaText(card, 'c2c');
-    expect(c2c).toContain('私聊可以更直接');
-    expect(c2c).not.toContain('群里别刷屏');
-  });
-  it('reports per-section injection', () => {
-    const report = roleSectionReport(card, 'group');
-    expect(report.find(r => r.heading === '群聊补充')?.injected).toBe(true);
-    expect(report.find(r => r.heading === '私聊补充')?.injected).toBe(false);
-  });
-});
-
-describe('extra prompt', () => {
-  it('selects by scope and trims', () => {
-    expect(selectExtraPrompt({ group: '  g  ', direct: 'd' }, 'group')).toBe('g');
-    expect(selectExtraPrompt({ group: 'g', direct: 'd' }, 'c2c')).toBe('d');
-    expect(selectExtraPrompt({ group: '', direct: undefined }, 'group')).toBe('');
-  });
-  it.each(['group', 'c2c'] as const)('preserves the full accepted prompt including the tail for %s', scope => {
-    const tail = '最后一条指令';
-    const long = 'x'.repeat(EXTRA_MAX_CHARS - tail.length) + tail;
-    expect(selectExtraPrompt({ group: long, direct: long }, scope)).toBe(long);
-    expect(selectExtraPrompt({ group: long, direct: 'direct only' }, 'c2c')).toBe('direct only');
-    expect(selectExtraPrompt({ group: 'group only', direct: long }, 'group')).toBe('group only');
   });
 });
 

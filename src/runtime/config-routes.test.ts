@@ -80,16 +80,19 @@ describe('config rpc handler', () => {
 
   it('config.get：回显生效配置且剔除 appSecret 与已退役配置', async () => {
     const { call } = createHarness({
-      currentConfig: () => ({ appId: '102120114', appSecret: 'SECRET', requireMention: true, cwd: '/tmp/w', memory: { qdrantUrl: 'http://retired.example' } }),
+      currentConfig: () => ({
+        appId: '102120114', appSecret: 'SECRET', requireMention: true, cwd: '/tmp/w',
+        memory: { qdrantUrl: 'http://retired.example' },
+      }),
     });
     const result = await call(CONFIG_METHODS.configGet);
     expect(result).toMatchObject({ ok: true, value: { config: { appId: '102120114', requireMention: true, cwd: '/tmp/w', accessRevision: expect.any(String) } } });
     expect(JSON.stringify(result)).not.toMatch(/SECRET|retired\.example/);
   });
 
-  it('config.get returns an empty default persona card for older stored configurations', async () => {
+  it('config.get returns an empty persona library and selectors by default', async () => {
     const { call } = createHarness({ currentConfig: () => ({ appId: 'account' }) });
-    expect(await call(CONFIG_METHODS.configGet)).toMatchObject({ ok: true, value: { config: { personaCard: '' } } });
+    expect(await call(CONFIG_METHODS.configGet)).toMatchObject({ ok: true, value: { config: { personas: [], directPersonaId: '', groupPersonaId: '' } } });
   });
 
   it('rejects a previous account revision after credentials change even when the access settings match', async () => {
@@ -174,14 +177,44 @@ describe('config rpc handler', () => {
     expect(result).toEqual({ ok: true, value: { ok: true, message: '配置已保存，插件将自动重载（进行中的机器人会话将重置）' } });
   });
 
-  it('saves a persona card through config RPC and enforces the 20000-character limit', async () => {
+  it('saves a persona library and validates selected IDs', async () => {
     const onUpdateConfig = vi.fn(() => true);
     const { call } = createHarness({ currentConfig: () => ({ appId: 'account' }), onUpdateConfig });
-    const personaCard = '# 小鲸\n' + '温柔地聊天。'.repeat(100);
-    expect(await call(CONFIG_METHODS.configSet, { personaCard })).toMatchObject({ ok: true });
-    expect(onUpdateConfig).toHaveBeenCalledWith({ personaCard });
-    expect(await call(CONFIG_METHODS.configSet, { personaCard: 'x'.repeat(20_001) }))
-      .toMatchObject({ ok: false, error: { code: 'config/invalid', message: expect.stringContaining('过长') } });
+    const personas = [{ id: 'persona-a', name: '  小鲸  ', content: '温柔地聊天。'.repeat(100) }];
+    expect(await call(CONFIG_METHODS.configSet, { personas, directPersonaId: 'persona-a', groupPersonaId: '' })).toMatchObject({ ok: true });
+    expect(onUpdateConfig).toHaveBeenCalledWith({ personas: [{ ...personas[0], name: '小鲸' }], directPersonaId: 'persona-a', groupPersonaId: '' });
+
+    for (const invalidPersonas of [
+      [{ id: 'same', name: '甲', content: '' }, { id: 'same', name: '乙', content: '' }],
+      [{ id: 'first', name: ' 重复 ', content: '' }, { id: 'second', name: '重复', content: '' }],
+      [{ id: '', name: '甲', content: '' }],
+      [{ id: 'persona-a', name: '   ', content: '' }],
+      [{ id: 'persona-a', name: '甲', content: 'x'.repeat(20_001) }],
+      Array.from({ length: 51 }, (_, index) => ({ id: `p${index}`, name: `人设${index}`, content: '' })),
+    ]) {
+      expect(await call(CONFIG_METHODS.configSet, { personas: invalidPersonas }))
+        .toMatchObject({ ok: false, error: { code: 'config/invalid' } });
+    }
+    expect(await call(CONFIG_METHODS.configSet, { personas: [], directPersonaId: 'missing' }))
+      .toMatchObject({ ok: false, error: { code: 'config/invalid', message: expect.stringContaining('引用人设库') } });
+    expect(await call(CONFIG_METHODS.configSet, { personas: [], directPersonaId: ' padded ' }))
+      .toMatchObject({ ok: false, error: { code: 'config/invalid' } });
+  });
+
+  it('rejects removing a selected persona unless the selection is cleared in the same save', async () => {
+    const onUpdateConfig = vi.fn(() => true);
+    const currentConfig = () => ({
+      appId: 'account',
+      personas: [{ id: 'persona-a', name: '小鲸', content: '你好' }],
+      directPersonaId: 'persona-a',
+      groupPersonaId: 'persona-a',
+    });
+    const { call } = createHarness({ currentConfig, onUpdateConfig });
+    expect(await call(CONFIG_METHODS.configSet, { personas: [] }))
+      .toMatchObject({ ok: false, error: { code: 'config/invalid', message: expect.stringContaining('引用人设库') } });
+    expect(onUpdateConfig).not.toHaveBeenCalled();
+    expect(await call(CONFIG_METHODS.configSet, { personas: [], directPersonaId: '', groupPersonaId: '' })).toMatchObject({ ok: true });
+    expect(onUpdateConfig).toHaveBeenCalledWith({ personas: [], directPersonaId: '', groupPersonaId: '' });
   });
 
   it('saves the group memory opt-in and opt-out through the profile RPC', async () => {
@@ -374,7 +407,7 @@ describe('config rpc handler', () => {
     expect(onUpdateConfig).toHaveBeenCalledWith({ voice: {}, drawing: {} });
   });
 
-  it('loads the five tabs before binding when the bundle supplies an env placeholder', async () => {
+  it('loads the six-tab config before binding when the bundle supplies an env placeholder', async () => {
     const { call } = createHarness({ currentConfig: () => ({ appId: '__FROM_ENV__' }), boundAppId: () => null });
     const result = await call(CONFIG_METHODS.configGet);
     expect(result).toMatchObject({ ok: true, value: { config: { accessRevision: expect.any(String) } } });

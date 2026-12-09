@@ -59,6 +59,38 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
 
   export function Modal(props: ModalProps): ReactElement | null;
 
+  export interface MenuItem {
+    id: string;
+    label: ReactNode;
+    disabled?: boolean;
+    icon?: ReactNode;
+    danger?: boolean;
+    submenu?: readonly MenuItem[];
+  }
+
+  export interface MenuProps {
+    open: boolean;
+    autoFocus?: boolean;
+    anchor: ReactNode;
+    items: readonly MenuItem[];
+    footer?: readonly MenuItem[];
+    selectedId?: string;
+    selectedIds?: readonly string[];
+    onSelect: (id: string) => void;
+    onClose: () => void;
+    align?: 'start' | 'end';
+    side?: 'bottom' | 'top' | 'right';
+    portal?: boolean;
+    closeOnPointerLeave?: boolean;
+    dense?: boolean;
+    compact?: boolean;
+    selection?: 'check' | 'fill';
+    getAnchorRect?: () => DOMRect | null;
+    className?: string;
+  }
+
+  export function Menu(props: MenuProps): ReactElement;
+
   export interface SwitchProps {
     checked: boolean;
     onChange: (next: boolean) => void;

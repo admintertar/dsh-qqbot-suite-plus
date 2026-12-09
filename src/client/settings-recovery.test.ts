@@ -111,6 +111,7 @@ function mount(component: () => ReactNode) {
 }
 
 interface TestProps {
+  anchor?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
   id?: string;
@@ -119,12 +120,14 @@ interface TestProps {
   disabled?: boolean;
   label?: string;
   maxLength?: number;
+  items?: readonly { id: string; label: ReactNode }[];
   options?: readonly ComboboxOption[];
   panelNotice?: string;
   roots?: readonly string[];
   value?: string;
   'aria-label'?: string;
   onClick?: () => void;
+  onSelect?: (id: string) => void;
   onChange?: (value: string | boolean | { target: { value: string } }) => void;
   onSubmit?: (event: { preventDefault(): void }) => void;
 }
@@ -139,14 +142,23 @@ function find(tree: ReactNode, predicate: (props: TestProps) => boolean): ReactE
   }
   if (!isValidElement<TestProps>(tree)) return undefined;
   if (predicate(tree.props)) return tree;
-  return find(tree.props.children, predicate) ?? find(tree.props.footer, predicate);
+  return find(tree.props.children, predicate) ?? find(tree.props.anchor, predicate) ?? find(tree.props.footer, predicate);
 }
 
-function textContent(tree: ReactNode): string {
-  if (typeof tree === 'string' || typeof tree === 'number') return String(tree);
-  if (Array.isArray(tree)) return tree.map(textContent).join('');
-  if (!isValidElement<TestProps>(tree)) return '';
-  return textContent(tree.props.children);
+function findMenu(tree: ReactNode, label: string): ReactElement<TestProps> | undefined {
+  return find(tree, props => props.items !== undefined && props.onSelect !== undefined
+    && isValidElement<TestProps>(props.anchor) && props.anchor.props['aria-label'] === label);
+}
+
+function selectMenuOption(tree: ReactNode, label: string, id: string): void {
+  const row = find(tree, props => props.label === label && props.onChange !== undefined);
+  if (row !== undefined) {
+    row.props.onChange!(id);
+    return;
+  }
+  const menu = findMenu(tree, label)!;
+  find(menu.props.anchor, props => props['aria-label'] === label)!.props.onClick!();
+  menu.props.onSelect!(id);
 }
 
 afterEach(() => {
@@ -532,10 +544,14 @@ describe('QQ settings recovery', () => {
     expect(writes[0]).not.toHaveProperty('hostPathStyle');
   });
 
-  it('keeps edits across all five settings tabs and saves them together', async () => {
+  it('keeps edits across settings tabs and saves them together', async () => {
     vi.useFakeTimers();
     const writes: Record<string, unknown>[] = [];
-    let config: ConfigWire = {};
+    let config: ConfigWire = {
+      personas: [{ id: 'group-role', name: '群聊角色', content: '回答群成员' }],
+      directPersonaId: '',
+      groupPersonaId: '',
+    };
     rpcBus.dispatch = async (_endpoint, method, payload) => {
       if (method === CONFIG_METHODS.configGet) return { config };
       writes.push(payload);
@@ -554,7 +570,7 @@ describe('QQ settings recovery', () => {
     field('问候语')!.props.onChange!('你好\n晚安');
     tab('group');
     expect(field('问候语')).toBeUndefined();
-    field('群聊补充提示词')!.props.onChange!('回答群成员');
+    selectMenuOption(render(), '群聊人设', 'group-role');
     tab('voice');
     field('音色')!.props.onChange!('new-voice');
     tab('drawing');
@@ -565,14 +581,14 @@ describe('QQ settings recovery', () => {
     find(render(), p => !!p.onSubmit)!.props.onSubmit!({ preventDefault() {} });
     await vi.advanceTimersByTimeAsync(0);
     expect(writes).toHaveLength(1);
-    expect(writes[0]).toMatchObject({ cwd: '~/suite', greeting: { greetings: ['你好', '晚安'] }, groupPrompt: '回答群成员', voice: { ttsVoice: 'new-voice' }, drawing: { size: '768x768' } });
+    expect(writes[0]).toMatchObject({ cwd: '~/suite', greeting: { greetings: ['你好', '晚安'] }, groupPersonaId: 'group-role', voice: { ttsVoice: 'new-voice' }, drawing: { size: '768x768' } });
     expect(writes[0]).not.toHaveProperty('access');
   });
 
-  it('edits and saves the shared persona card from its own tab', async () => {
+  it('creates, edits, selects and saves a reusable persona', async () => {
     vi.useFakeTimers();
     const writes: Record<string, unknown>[] = [];
-    let config: ConfigWire = { personaCard: '' };
+    let config: ConfigWire = { personas: [], directPersonaId: '', groupPersonaId: '' };
     rpcBus.dispatch = async (_endpoint, method, payload) => {
       if (method === CONFIG_METHODS.configGet) return { config };
       writes.push(payload);
@@ -583,16 +599,45 @@ describe('QQ settings recovery', () => {
     render();
     await vi.advanceTimersByTimeAsync(0);
     find(render(), props => props.id === 'imqq-tab-persona')!.props.onClick!();
-    const field = find(render(), props => props.label === '人设卡')!;
-    expect(field.props.value).toBe('');
+    find(render(), props => props.children === '新建人设')!.props.onClick!();
+    const personaId = findMenu(render(), '当前编辑的人设')!.props.items![0]!.id;
+    let field = find(render(), props => props.label === '人设名称')!;
+    expect(field.props.value).toBe('人设 1');
+    field.props.onChange!('小鲸');
+    field = find(render(), props => props.label === '人设内容')!;
     expect(field.props.maxLength).toBe(20_000);
-    field.props.onChange!('## 说话风格〔私聊〕\n温柔但不黏人');
-    const preview = find(render(), props => props.className === 'imqb-cfg-persona-preview');
-    expect(preview).toBeDefined();
-    expect(textContent(preview!.props.children)).toContain('温柔但不黏人');
+    field.props.onChange!('温柔但不黏人');
+    find(render(), props => props.id === 'imqq-tab-private')!.props.onClick!();
+    selectMenuOption(render(), '私聊人设', personaId);
+    find(render(), props => props.id === 'imqq-tab-group')!.props.onClick!();
+    selectMenuOption(render(), '群聊人设', personaId);
     find(render(), props => !!props.onSubmit)!.props.onSubmit!({ preventDefault() {} });
     await vi.advanceTimersByTimeAsync(0);
-    expect(writes).toEqual([{ expectedAppId: null, personaCard: '## 说话风格〔私聊〕\n温柔但不黏人' }]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ expectedAppId: null, directPersonaId: expect.any(String), groupPersonaId: expect.any(String), personas: [{ name: '小鲸', content: '温柔但不黏人' }] });
+    expect(writes[0]?.directPersonaId).toBe(writes[0]?.groupPersonaId);
+  });
+
+  it('deleting a persona clears both scene selections', async () => {
+    vi.useFakeTimers();
+    const persona = { id: 'persona-id', name: '小鲸', content: '温柔' };
+    const writes: Record<string, unknown>[] = [];
+    let config: ConfigWire = { personas: [persona], directPersonaId: persona.id, groupPersonaId: persona.id };
+    rpcBus.dispatch = async (_endpoint, method, payload) => {
+      if (method === CONFIG_METHODS.configGet) return { config };
+      writes.push(payload);
+      config = { ...config, ...payload };
+      return { ok: true };
+    };
+    const render = mount(() => ConfigPanel({ bindPhase: 'waiting' }));
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    find(render(), props => props.id === 'imqq-tab-persona')!.props.onClick!();
+    find(render(), props => props.children === '删除人设')!.props.onClick!();
+    find(render(), props => !!props.onSubmit)!.props.onSubmit!({ preventDefault() {} });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ personas: [], directPersonaId: '', groupPersonaId: '' });
   });
 
   it('keeps a valid code usable through a missing endpoint and stops on a confirmed end', async () => {

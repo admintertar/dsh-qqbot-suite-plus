@@ -141,8 +141,9 @@ describe('绑定链路 × 真实 persist 落盘（#53 回归）', () => {
       debug: true,
       provider: 'pi-ai',
       model: 'deepseek-chat',
-      groupPrompt: '群聊提示词',
-      directPrompt: '私聊提示词',
+      personas: [{ id: 'persona-a', name: '日常助手', content: '友好地回答问题。' }],
+      groupPersonaId: 'persona-a',
+      directPersonaId: 'persona-a',
       cwd: '~/projects',
       accessRevision: accessRevision(readProfileAccess(undefined, dir)),
       access: { c2cMode: 'allowlist', c2cAllow: ['u1'], groupMode: 'open', groupAllow: [] },
@@ -152,7 +153,7 @@ describe('绑定链路 × 真实 persist 落盘（#53 回归）', () => {
     const after = readFileSync(patchPath, 'utf8');
     for (const expected of [
       'requireMention: false', 'streaming: false', 'showToolResults: true', 'debug: true',
-      'provider: pi-ai', 'groupPrompt: 群聊提示词', 'directPrompt: 私聊提示词', 'cwd: ~/projects',
+      'provider: pi-ai', 'groupPersonaId: persona-a', 'directPersonaId: persona-a', '日常助手', '友好地回答问题。', 'cwd: ~/projects',
       'c2cMode: allowlist', 'c2cAllow:', '- u1',
     ]) {
       expect(after).toContain(expected);
@@ -205,15 +206,18 @@ describe('绑定链路 × 真实 persist 落盘（#53 回归）', () => {
     expect(statSync(patchPath).mtimeMs).toBe(past.getTime()); // 无变化 → 无写 → mtime 不动
   });
 
-  it('配置保存（长 prompt）：超长提示词正常保存（#69）', async () => {
+  it('配置保存：合法 Markdown 人设正常保存', async () => {
     dir = mkdtempSync(join(tmpdir(), 'im-qqbot-bind-large-'));
     patchPath = join(dir, 'cordis.patch.yml');
     writeFileSync(patchPath, SHARED_PATCH, 'utf8');
     profileDirState.dir = dir;
 
     const call = createRealHandler(() => null);
-    const longPrompt = '你是一个专业的 QQ 群助手。'.repeat(400); // ~8KB UTF-8
-    const result = await call(CONFIG_METHODS.configSet, { groupPrompt: longPrompt });
+    const content = '你是一个专业的 QQ 群助手。'.repeat(400); // ~8KB UTF-8
+    const result = await call(CONFIG_METHODS.configSet, {
+      personas: [{ id: 'group-assistant', name: '群聊助手', content }],
+      groupPersonaId: 'group-assistant',
+    });
 
     expect(result.ok).toBe(true);
     expect(readFileSync(patchPath, 'utf8')).toContain('你是一个专业的 QQ 群助手。');
