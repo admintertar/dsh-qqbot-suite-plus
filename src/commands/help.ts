@@ -44,7 +44,7 @@ export function helpCommand(
         lines.push('**插件内置指令**', '', ...render(qqbotCmds), '');
       }
 
-      lines.push('', `> dsh-qqbot-suite v${PLUGIN_VERSION}`);
+      lines.push('', `> dsh-qqbot-suite-plus v${PLUGIN_VERSION}`);
       await sendMarkdownChunked(cmdCtx, lines.join('\n'), config.textChunkLimit);
       return { kind: 'noop' as const };
     },

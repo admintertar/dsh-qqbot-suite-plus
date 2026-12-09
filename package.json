@@ -1,5 +1,5 @@
 {
-  "name": "dsh-qqbot-suite",
+  "name": "dsh-qqbot-suite-plus",
   "version": "0.1.2",
   "icon": "./assets/icons/qq_logo.svg",
   "description": "在 QQ 私聊和群聊里直接对话 DeepSeek Harness。 Chat with DeepSeek Harness in QQ private and group chats.",
@@ -56,11 +56,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/admintertar/dsh-qqbot-suite.git"
+    "url": "https://github.com/admintertar/dsh-qqbot-suite-plus.git"
   },
-  "homepage": "https://github.com/admintertar/dsh-qqbot-suite#readme",
+  "homepage": "https://github.com/admintertar/dsh-qqbot-suite-plus#readme",
   "bugs": {
-    "url": "https://github.com/admintertar/dsh-qqbot-suite/issues"
+    "url": "https://github.com/admintertar/dsh-qqbot-suite-plus/issues"
   },
   "dsh": {
     "bundle": {
