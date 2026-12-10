@@ -208,7 +208,7 @@ export class SessionManager {
    * 在 agent.ctx 上安装 QQ prompt（幂等、fail-soft）：失败仅 warn，不打断会话建立。
    * TODO(split-2): turnContext 由 inbound 接线，当前恒空。
    */
-  private attachPrompt(agent: DshAgent, scope: ChatScope): void {
+  private attachPrompt(agent: DshAgent, scope: ChatScope, peerId: string, senderId: string): void {
     if (this.promptHandles.has(agent)) return;
     if (!agent.ctx.get?.('systemPrompt')) return;
     try {
@@ -216,6 +216,15 @@ export class SessionManager {
         persona: () => {
           const personaId = scope === 'group' ? this.config.groupPersonaId : this.config.directPersonaId;
           return this.config.personas.find((persona) => persona.id === personaId)?.content ?? '';
+        },
+        personalRelationshipContext: () => {
+          if (scope !== 'c2c') return '';
+          try {
+            return this.personalRelationships.renderContext(scope, peerId, senderId);
+          } catch (err) {
+            this.logger.warn(`personal relationship context unavailable: ${errorText(err)}`);
+            return '';
+          }
         },
       }));
     } catch (err) {
@@ -404,7 +413,7 @@ export class SessionManager {
     const oldHandle = record.handle;
     const oldAgent = record.agent;
     record.sessionId = childId;
-    this.attachPrompt(created.agent, record.scope);
+    this.attachPrompt(created.agent, record.scope, record.peerId, record.senderId);
     record.agent = created.agent;
     record.handle = created;
     record.agentPreset = composed.agentPreset;
@@ -482,7 +491,9 @@ export class SessionManager {
 
     for (const event of events) {
       if (event.type === 'user/message') {
-        const text = extractMessageText(event.message);
+        const message = event.message ?? userMessageFromEvent(event);
+        if (isRuntimeContextSnapshot(message)) continue;
+        const text = extractMessageText(message);
         if (text) lines.push(`## 用户\n\n${text}\n`);
       } else if (event.type === 'assistant/message') {
         const text = extractMessageText(event.message);
@@ -775,7 +786,7 @@ export class SessionManager {
       agentPreset,
     };
 
-    this.attachPrompt(agent, scope);
+    this.attachPrompt(agent, scope, peerId, senderId);
     if (displayName) await setQQSessionTitle(agent, displayName, this.logger);
     this.sessions.set(key, record);
 
@@ -1081,6 +1092,17 @@ export class SessionManager {
 /** 错误文案（日志用） */
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function isRuntimeContextSnapshot(message: SessionEventLike['message']): boolean {
+  const source = message?.source as { kind?: unknown; form?: unknown; sections?: unknown } | undefined;
+  return source?.kind === 'runtime-context' && source.form === 'snapshot';
+}
+
+function userMessageFromEvent(event: SessionEventLike): SessionEventLike['message'] {
+  const data = event.data as { content?: Array<{ type: string; text?: string }>; source?: unknown } | undefined;
+  if (!data?.content) return undefined;
+  return { content: data.content, source: data.source };
 }
 
 /** 从消息对象中提取纯文本（用于导出/统计） */

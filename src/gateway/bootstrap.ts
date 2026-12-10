@@ -52,6 +52,7 @@ import { ProactiveGreeting } from '../features/proactive-greeting.ts';
 import { DeliverablesDeliverer } from '../transport/deliverables.ts';
 import { GROUP_SAFE_PRESET } from '../shared/group-preset.ts';
 import { captureSyntheticGroupReply, captureSyntheticMedia, captureSyntheticReply, isSyntheticGroupActive, watchSyntheticGroupIngress } from './test-ingress.ts';
+import { registerRelationshipProposalTool } from '../features/personal-relationships/proposal-tool.ts';
 
 /**
  * interaction 统一分发器：按 button_data 的顶层 `t` 判别字段，路由到对应
@@ -77,6 +78,7 @@ export async function bootstrapGateway(
   configHandlerHandoff?: RpcHandlerHandoff,
 ): Promise<void> {
   const manager = new SessionManager(ctx, agents, config, logger);
+  ctx.provide('qqbot-session-manager', manager);
 
   manager.accountAccess = new AccountAccessService(config, logger);
   // 配置端点：配置读写 + 配置页候选数据（命令清单、模型/预设）
@@ -357,6 +359,7 @@ export async function bootstrapGateway(
   registerDrawingTool(ctx, config.drawing, logger, mediaTasks, mediaSender, mediaTargetForAgent);
   registerVoiceTools(ctx, config.voice, config.sendFile, config.cwd, logger, mediaTasks, mediaSender, mediaTargetForAgent, notifyMediaTaskFailure);
   registerMemeTool(ctx, config.meme, config.sendFile, config.cwd, logger);
+  registerRelationshipProposalTool(ctx, manager, logger);
 
   // The restriction lives in the preset itself so desktop-initiated resumes inherit it too.
   try {

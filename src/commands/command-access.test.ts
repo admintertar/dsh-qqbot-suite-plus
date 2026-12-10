@@ -23,7 +23,7 @@ function fixture() {
   const config = ConfigSchema({ appId: 'test-app', appSecret: 'not-a-real-secret' });
   // Keep disk state isolated while using the production authorization and command wrappers.
   const service = Object.assign(Object.create(AccountAccessService.prototype) as AccountAccessService, { config, store });
-  const deps = { manager: { accountAccess: service }, config, logger: { warn: vi.fn() } } as unknown as CommandDeps;
+  const deps = { manager: { accountAccess: service, personalRelationships: { get: vi.fn(() => ({ facts: [], proposals: [], acceptedProposals: [], stylePreferences: [], proposalConsent: false, styleLearning: false, stylePreferenceRevisions: {} })) } }, config, logger: { warn: vi.fn() } } as unknown as CommandDeps;
   const context = (senderId?: string) => ({ message: { senderId, kind: 'c2c' } }) as SlashCommandHandlerContext;
   return { store, service, config, deps, context, root };
 }
@@ -37,11 +37,45 @@ describe('QQ slash-command access modes', () => {
     expect(commandAccessError('unexpected', 'member', true)).toBeDefined();
   });
 
-  it('defaults commands to an empty owner allowlist', async () => {
+  it('defaults commands to an empty owner allowlist while keeping profile private-scoped', async () => {
     const { deps, context } = fixture();
     const ping = buildCommandList(deps).find(command => command.name === 'bot-ping')!;
     expect(await ping.handler(context('outsider'))).toContain('白名单');
-    expect(describeCommands(deps).every(command => command.scope === 'owner')).toBe(true);
+    expect(describeCommands(deps).find(command => command.name === 'bot-profile')?.scope).toBe('c2c');
+    expect(describeCommands(deps).filter(command => command.name !== 'bot-profile').every(command => command.scope === 'owner')).toBe(true);
+  });
+
+  it('allows ordinary commands when explicitly configured open', async () => {
+    const { deps, config, context } = fixture();
+    config.access.commandMode = 'open';
+    const ping = buildCommandList(deps).find(command => command.name === 'bot-ping')!;
+    expect(await ping.handler(context('outsider'))).toContain('pong');
+    expect(describeCommands(deps).find(command => command.name === 'bot-profile')?.scope).toBe('c2c');
+    expect(describeCommands(deps).filter(command => command.name !== 'bot-profile').every(command => command.scope === 'all')).toBe(true);
+  });
+
+  it('allows admitted non-owners to manage only their own profile under command allowlist mode', async () => {
+    const { deps, config, context } = fixture();
+    Object.assign(deps.config, { textChunkLimit: 4000 });
+    const responses: string[] = [];
+    const commandContext = {
+      ...context('admitted-user'),
+      command: { raw: '' },
+      replyTarget: { scope: 'c2c', targetId: 'admitted-user' },
+      bot: { sendMarkdown: async (_target: unknown, text: string) => { responses.push(text); } },
+    } as unknown as SlashCommandHandlerContext;
+    const commands = buildCommandList(deps);
+    const profile = commands.find(command => command.name === 'bot-profile')!;
+    const ping = commands.find(command => command.name === 'bot-ping')!;
+
+    config.access.commandMode = 'allowlist';
+    expect(await profile.handler(commandContext)).toEqual({ kind: 'noop' });
+    expect(responses.join('\n')).toContain('我的关系资料');
+    expect(await ping.handler(context('admitted-user'))).toContain('白名单');
+
+    expect(await profile.handler({ ...commandContext, message: { ...commandContext.message, senderId: undefined } })).toContain('身份');
+    config.access.commandMode = 'disabled';
+    expect(await profile.handler(commandContext)).toContain('关闭');
   });
 
   it.each(['c2c', 'group'] as const)('checks %s query/help/mutation handlers before execution', async kind => {
@@ -49,7 +83,7 @@ describe('QQ slash-command access modes', () => {
     const list = buildCommandList(deps);
     for (const mode of ['allowlist', 'disabled'] as const) {
       config.access.commandMode = mode;
-      for (const command of list) {
+      for (const command of list.filter(item => !item.selfService)) {
         const ctx = context('outsider');
         ctx.message.kind = kind;
         expect(await command.handler(ctx)).toContain(mode === 'disabled' ? '关闭' : '白名单');
@@ -88,12 +122,15 @@ describe('QQ slash-command access modes', () => {
     for (const [mode, scope] of [['open', 'all'], ['allowlist', 'owner'], ['disabled', 'disabled']] as const) {
       config.access.commandMode = mode;
       const commands = describeCommands(deps);
-      expect(commands.every(command => command.scope === scope)).toBe(true);
+      expect(commands.find(command => command.name === 'bot-profile')?.scope).toBe(scope === 'disabled' ? 'disabled' : 'c2c');
+      expect(commands.filter(command => command.name !== 'bot-profile').every(command => command.scope === scope)).toBe(true);
       expect(commands.find(command => command.name === 'new')?.aliases).toEqual(expect.arrayContaining(['reset', 'clear']));
       expect(commands.some(command => command.name === 'bot-me')).toBe(true);
     }
     config.access.commandMode = undefined;
-    expect(describeCommands(deps).every(command => command.scope === 'owner')).toBe(true);
+    const defaults = describeCommands(deps);
+    expect(defaults.find(command => command.name === 'bot-profile')?.scope).toBe('c2c');
+    expect(defaults.filter(command => command.name !== 'bot-profile').every(command => command.scope === 'owner')).toBe(true);
   });
   it('uses the configured whitelist kind instead of stale member display metadata', () => {
     const { config, store, service } = fixture();

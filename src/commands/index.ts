@@ -44,7 +44,11 @@ export function buildCommandList(deps: CommandDeps): CategorizedCommand[] {
     const original = command.handler;
     command.handler = ctx => {
       const service = deps.manager.accountAccess;
-      const error = service ? service.commandAccessError(ctx.message.senderId) : '斜杠命令服务尚未就绪。';
+      const error = service
+        ? command.selfService
+          ? service.selfServiceCommandAccessError(ctx.message.senderId)
+          : service.commandAccessError(ctx.message.senderId)
+        : '斜杠命令服务尚未就绪。';
       return error ? Promise.resolve(error) : original(ctx);
     };
   }
@@ -54,12 +58,17 @@ export function describeCommands(deps: CommandDeps): SlashCommandDescriptor[] {
   const mode = deps.manager.accountAccess?.currentAccess().commandMode ?? deps.config.access.commandMode ?? 'allowlist';
   return buildCommandList(deps).map((command): SlashCommandDescriptor => {
     const names = Array.isArray(command.name) ? command.name : [command.name];
+    const scope = mode === 'disabled' || !['open', 'allowlist'].includes(mode)
+      ? 'disabled'
+      : command.scope === 'c2c' || command.scope === 'group'
+        ? command.scope
+        : mode === 'open' || command.selfService ? 'all' : 'owner';
     return {
       name: names[0] ?? '',
       aliases: names.slice(1),
       description: command.description ?? '',
       category: command.category,
-      scope: mode === 'open' ? 'all' : mode === 'disabled' ? 'disabled' : 'owner',
+      scope,
       ...(command.hidden === true ? { hidden: true } : {}),
     };
   }).filter((descriptor) => descriptor.name !== '');

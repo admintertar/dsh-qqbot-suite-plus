@@ -22,6 +22,8 @@ export function SlashCommandList({ commands }: { commands: readonly SlashCommand
           h('code', null, `/${command.name}`),
           command.aliases.length ? h('span', { className: 'imqb-cmd-hint' }, `（别名 /${command.aliases.join('、/')}）`) : null,
           command.scope === 'owner' ? h('span', { className: 'imqb-cmd-hint' }, '仅命令白名单') : null,
+          command.scope === 'c2c' ? h('span', { className: 'imqb-cmd-hint' }, '仅私聊') : null,
+          command.scope === 'group' ? h('span', { className: 'imqb-cmd-hint' }, '仅群聊') : null,
           command.scope === 'disabled' ? h('span', { className: 'imqb-cmd-hint' }, '已关闭') : null,
           h('span', { className: 'imqb-cmd-hint' }, command.description))));
     })));

@@ -20,4 +20,6 @@ export type CommandCategory = 'agent' | 'qqbot';
 /** 带分类的斜杠命令（category 供 help 分组展示，SDK 忽略未知字段） */
 export interface CategorizedCommand extends SlashCommand {
   category: CommandCategory;
+  /** Allow an admitted QQ sender to manage only their own profile under command allowlist mode. */
+  selfService?: true;
 }

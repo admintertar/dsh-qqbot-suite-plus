@@ -209,5 +209,10 @@ export class AccountAccessService {
     const mode = this.currentAccess().commandMode;
     return commandAccessError(mode, actor, mode === 'allowlist' && this.isOwner(actor));
   }
+  /** Self-service commands run only after conversation access admission and remain subject to the global off switch. */
+  selfServiceCommandAccessError(actor?: string): string | undefined {
+    const mode = this.currentAccess().commandMode;
+    return commandAccessError(mode, actor, mode === 'allowlist');
+  }
   isOwner(actor?: string): boolean { return !!actor && this.store.ownerIds().includes(actor); }
 }

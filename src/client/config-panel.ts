@@ -56,6 +56,7 @@ const SETTINGS_TABS = [
   { id: 'private', label: '私聊' },
   { id: 'group', label: '群聊' },
   { id: 'persona', label: '人设' },
+  { id: 'relationship', label: '关系与记忆' },
   { id: 'voice', label: '语音' },
   { id: 'drawing', label: '绘画' },
 ] as const;
@@ -710,7 +711,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
     tabContent.push(
       createElement('div', { className: 'imqb-cfg-group-title' }, '服务与模型'),
       createElement(SegmentedRow<AccessMode>, { disabled: busy, label: '斜杠命令', value: access.commandMode ?? 'allowlist', options: MODE_OPTIONS,
-        help: '控制谁能使用 /model、/new 等机器人命令。',
+        help: '控制谁能使用 /model、/new 等普通命令。已获准接入的用户可使用 /bot-profile 管理自己的关系资料；关闭斜杠命令会同时禁用该命令。',
         onChange: value => patch('access', { ...access, commandMode: value }),
       }),
       (access.commandMode ?? 'allowlist') === 'allowlist' ? createElement(PairClaimPanel, {
@@ -923,6 +924,40 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
         onChange: value => updateSelectedPersona({ name: value }) }),
       selectedPersona === undefined ? null : createElement(TextRow, { label: '人设内容', value: selectedPersona.content, multiline: true, maxLength: 20_000,
         help: 'Markdown 格式，最多 20,000 个字符。', onChange: value => updateSelectedPersona({ content: value }) }),
+    );
+  }
+
+  if (activeTab === 'relationship') {
+    tabContent.push(
+      createElement('div', { className: 'imqb-cfg-group-title' }, '个人关系资料'),
+      createElement('p', { className: 'imqb-cfg-hint' }, '仅支持 QQ 私聊。在私聊中使用 /bot-profile 查看、添加或清除自己的资料和互动状态。每个人只能管理自己的记录。'),
+      createElement(SettingRow, { label: '个人资料命令', help: '所有资料按当前私聊用户身份隔离保存。' },
+        createElement('div', { className: 'imqb-cfg-command-list' },
+          createElement('code', null, '/bot-profile'),
+          createElement('code', null, '/bot-profile set 名称=内容'),
+          createElement('code', null, '/bot-profile status 状态'),
+          createElement('code', null, '/bot-profile clear'),
+        ),
+      ),
+      createElement('p', { className: 'imqb-cfg-hint' }, '群聊消息不会通过 /bot-profile 管理个人资料；群聊公共记忆由「群聊」设置中的群记忆功能处理。'),
+      createElement('div', { className: 'imqb-cfg-group-title' }, '关系提案与表达风格'),
+      createElement('p', { className: 'imqb-cfg-hint' }, '仅限私聊。主动开启后，机器人才能提出关系资料或表达风格候选；候选需要你审核接受，才会写入并用于之后的私聊回复。'),
+      createElement(SettingRow, { label: '关系提案命令', help: '查看候选后可接受、拒绝、修订或撤销已接受的变更。' },
+        createElement('div', { className: 'imqb-cfg-command-list' },
+          createElement('code', null, '/bot-profile proposals on'),
+          createElement('code', null, '/bot-profile proposals list'),
+          createElement('code', null, '/bot-profile proposals accept ID'),
+        ),
+      ),
+      createElement('p', { className: 'imqb-cfg-hint' }, '提案列表会给出 ID 和操作用法，也可使用 reject ID 拒绝、revise ID=内容 修订；已接受的变更可使用 revoke ID 撤销。proposals off 会暂停提案。'),
+      createElement(SettingRow, { label: '表达风格学习', help: '只记录有限的回复形式偏好，例如简洁、正式或使用列表。关闭会暂停新提案，/bot-profile style clear 会清除已接受的风格。' },
+        createElement('div', { className: 'imqb-cfg-command-list' },
+          createElement('code', null, '/bot-profile style on'),
+          createElement('code', null, '/bot-profile style list'),
+          createElement('code', null, '/bot-profile style clear'),
+        ),
+      ),
+      createElement('p', { className: 'imqb-cfg-hint' }, '已通过私聊接入校验的用户可以使用 /bot-profile 管理自己的记录。其他斜杠命令仍受命令白名单设置控制。'),
     );
   }
 

@@ -585,6 +585,44 @@ describe('QQ settings recovery', () => {
     expect(writes[0]).not.toHaveProperty('access');
   });
 
+  it('explains relationship profile and review commands in its settings tab', async () => {
+    vi.useFakeTimers();
+    let config: ConfigWire = { appId: 'bot' };
+    rpcBus.dispatch = async (_endpoint, method, payload) => {
+      if (method === CONFIG_METHODS.configGet) return { config };
+      if (method === CONFIG_METHODS.commands) return { commands: [{ name: 'bot-profile', aliases: [], description: '查看自己的关系资料', category: 'qqbot', scope: 'c2c' }] };
+      if (method === CONFIG_METHODS.modelOptions) return { providers: [], presets: [] };
+      if (method === CONFIG_METHODS.modelCatalog) return { providers: [] };
+      if (method === CONFIG_METHODS.memeStatus) return { status: { installed: true, canInstall: false, packDir: '', imageCount: 0, message: '' } };
+      if (method === CONFIG_METHODS.configSet) {
+        config = { ...config, ...(payload as ConfigWire) };
+        return { ok: true };
+      }
+      throw new Error(`Unexpected settings call: ${method}`);
+    };
+
+    const render = mount(() => ConfigPanel({ bindPhase: 'bound', appId: 'bot' }));
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    find(render(), props => props.id === 'imqq-tab-relationship')!.props.onClick!();
+    render();
+
+    const labels = (tree: ReactNode): string[] => {
+      if (Array.isArray(tree)) return tree.flatMap(labels);
+      if (typeof tree === 'string') return [tree];
+      if (!isValidElement(tree)) return [];
+      return [...labels(tree.props.children), ...labels(tree.props.anchor)];
+    };
+    const copy = labels(render()).join('\n');
+    expect(copy).toContain('个人关系资料');
+    expect(copy).toContain('/bot-profile');
+    expect(copy).toContain('/bot-profile proposals on');
+    expect(copy).toContain('/bot-profile style on');
+    expect(copy).toContain('仅支持 QQ 私聊');
+    expect(copy).toContain('群聊公共记忆');
+    expect(copy).toContain('其他斜杠命令仍受命令白名单设置控制');
+  });
+
   it('creates, edits, selects and saves a reusable persona', async () => {
     vi.useFakeTimers();
     const writes: Record<string, unknown>[] = [];

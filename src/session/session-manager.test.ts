@@ -478,14 +478,14 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
    */
   function promptAgent(id: string, opts: { failSection?: boolean; services?: Record<string, unknown> } = {}) {
     const sections = new Map<string, { name: string }>();
-    const contexts = new Map<string, { name: string }>();
+    const contexts = new Map<string, { name: string; text?: string | (() => string) }>();
     const service = {
       section: (s: { name: string }) => {
         if (opts.failSection) throw new Error('boom: section registration rejected');
         sections.set(s.name, s);
         return () => { sections.delete(s.name); };
       },
-      context: (c: { name: string }) => {
+      context: (c: { name: string; text?: string | (() => string) }) => {
         contexts.set(c.name, c);
         return () => { contexts.delete(c.name); };
       },
@@ -514,14 +514,14 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
     return { registry, created };
   }
 
-  it('会话建立即注册 2 个 section + 2 个 context；remove() 全部释放', async () => {
+  it('会话建立即注册 2 个 section + 3 个 context；remove() 全部释放', async () => {
     const { registry, created } = promptRegistry();
     const manager = createManager(registry);
 
     await manager.getOrCreate('c2c', PEER, PEER, REPLY);
     expect(created).toHaveLength(1);
     expect([...created[0].sections.keys()].sort()).toEqual(['qqbot:persona', 'qqbot:rules']);
-    expect([...created[0].contexts.keys()].sort()).toEqual(['qqbot:background', 'qqbot:turn-meta']);
+    expect([...created[0].contexts.keys()].sort()).toEqual(['qqbot:background', 'qqbot:personal-relationship', 'qqbot:turn-meta']);
 
     await manager.remove('c2c', PEER);
     expect(created[0].sections.size).toBe(0);
@@ -594,6 +594,74 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
     await manager.getOrCreate('group', 'group-1', 'member-1', { scope: 'group', targetId: 'group-1', msgId: 'm1' });
     const persona = created[0].sections.get('qqbot:persona') as { text: () => string };
     expect(persona.text()).toBe('GROUP_PERSONA');
+    manager.personalRelationships.setFact('group', 'group-1', 'member-1', '喜好', '不应进入群上下文');
+    const personalContext = created[0].contexts.get('qqbot:personal-relationship') as { text: () => string };
+    expect(personalContext.text()).toBe('');
+  });
+
+  it('私人关系 context 跟随档案更新并在清除后返回空值', async () => {
+    const { registry, created } = promptRegistry();
+    const manager = createManager(registry);
+    await manager.getOrCreate('c2c', PEER, PEER, REPLY);
+    const context = created[0].contexts.get('qqbot:personal-relationship') as { text: () => string };
+
+    manager.personalRelationships.setFact('c2c', PEER, PEER, '饮品', '柠檬水');
+    expect(context.text()).toContain('柠檬水');
+    manager.personalRelationships.setFact('c2c', PEER, PEER, '饮品', '无糖茶');
+    expect(context.text()).toContain('无糖茶');
+    expect(context.text()).not.toContain('柠檬水');
+    manager.personalRelationships.clearAll('c2c', PEER, PEER);
+    expect(context.text()).toBe('');
+  });
+
+  it('会话导出跳过 data 形式的 runtime-context 快照', async () => {
+    const events = [
+      {
+        type: 'user/message',
+        data: {
+          source: { kind: 'user' },
+          content: [{ type: 'text', text: '请记住我喜欢柠檬水。' }],
+        },
+      },
+      {
+        type: 'user/message',
+        data: {
+          source: {
+            kind: 'runtime-context',
+            form: 'snapshot',
+            sections: [{ name: 'qqbot:personal-relationship', text: '私人关系资料：喜欢柠檬水' }],
+          },
+          content: [{ type: 'text', text: 'Current runtime context. 私人关系资料：喜欢柠檬水' }],
+        },
+      },
+      {
+        type: 'user/message',
+        data: {
+          source: { kind: 'runtime-context', form: 'snapshot', sections: [{ name: 'qqbot:background', text: '近期背景摘要' }] },
+          content: [{ type: 'text', text: 'Current runtime context. 近期背景摘要' }],
+        },
+      },
+    ];
+    const registry = {
+      get: vi.fn(() => undefined),
+      resume: vi.fn(async ({ resumeSessionId }: { resumeSessionId: string }) => { throw notFound(resumeSessionId); }),
+      create: vi.fn(async ({ sessionId }: { sessionId: string }) => ({
+        agent: {
+          ...fakeAgent(sessionId),
+          session: { id: sessionId, snapshotEvents: () => events },
+        },
+        dispose: vi.fn(async () => {}),
+      } as unknown as DshAgentHandle)),
+    };
+    const manager = createManager(registry);
+    await manager.getOrCreate('c2c', PEER, PEER, REPLY);
+
+    const exported = manager.exportMarkdown('c2c', PEER);
+
+    expect(exported).toContain('请记住我喜欢柠檬水。');
+    expect(exported).not.toContain('Current runtime context');
+    expect(exported).not.toContain('私人关系资料');
+    expect(exported).not.toContain('近期背景摘要');
   });
 
   it('resume 会话同样挂载当前所选人设', async () => {
@@ -639,7 +707,7 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
     expect(registry.create).toHaveBeenCalledTimes(1); // 未重建 agent，纯复用
     // 关键回归：prompt 必须重新注册，而不是因"已安装"标记被跳过
     expect(created[0].sections.size).toBe(2);
-    expect(created[0].contexts.size).toBe(2);
+    expect(created[0].contexts.size).toBe(3);
   });
 
   it('disposeAll 同样释放 prompt 注册项', async () => {

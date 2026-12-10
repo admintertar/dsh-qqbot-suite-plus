@@ -161,16 +161,10 @@ export async function handleInbound(
   }
 
   // ── 构建 UserMessage → followup / steer ──
-  let relationshipContext = '';
-  try {
-    relationshipContext = manager.personalRelationships?.renderContext(scope, peerId, msg.senderId) ?? '';
-  } catch (error) {
-    logger.warn(`personal relationship context unavailable: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  const messageBody = relationshipContext
-    ? `${relationshipContext}\n\n${agentBody}`
-    : agentBody;
-  const content: ContentBlock[] = [{ type: 'text' as const, text: messageBody }];
+  // Personal profile text is supplied by the private agent's dynamic runtime
+  // context. Keeping it out of the message body lets DSH supersede changes and
+  // clear old snapshots. Shared group transcripts never receive personal data.
+  const content: ContentBlock[] = [{ type: 'text' as const, text: agentBody }];
 
   const message = createUserMessage({
     content,

@@ -134,7 +134,7 @@ describe('handleInbound 消息处理方式分派', () => {
     expect(agent.whenIdle).not.toHaveBeenCalled();
   });
 
-  it('为共享群会话的每条消息只注入当前发送者在当前群保存的资料', async () => {
+  it('群聊不读取或注入任何成员的个人资料', async () => {
     const agent = makeAgent('idle');
     const bodies: string[] = [];
     vi.mocked(agent.followup).mockImplementation(message => {
@@ -157,11 +157,25 @@ describe('handleInbound 消息处理方式分派', () => {
     await deliver('member-a');
     await deliver('member-b');
 
-    expect(profiles.renderContext).toHaveBeenNthCalledWith(1, 'group', 'group-a', 'member-a');
-    expect(profiles.renderContext).toHaveBeenNthCalledWith(2, 'group', 'group-a', 'member-b');
-    expect(bodies[0]).toContain('group-a:member-a');
-    expect(bodies[0]).not.toContain('group-a:member-b');
-    expect(bodies[1]).toContain('group-a:member-b');
-    expect(bodies[1]).not.toContain('group-a:member-a');
+    expect(profiles.renderContext).not.toHaveBeenCalled();
+    expect(bodies[0]).toContain('hello member-a');
+    expect(bodies[1]).toContain('hello member-b');
+    expect(bodies.join('\n')).not.toContain('group-a:member-');
+  });
+
+  it('私聊消息正文不包含个人资料，由动态 prompt context 单独提供', async () => {
+    const agent = makeAgent('idle');
+    const profiles = { renderContext: vi.fn(() => 'approved private context') };
+    const manager = {
+      getOrCreate: vi.fn(async () => ({ agent }) as SessionRecord),
+      personalRelationships: profiles,
+    } as unknown as SessionManager;
+
+    await handleInbound(makeCtx('hello'), manager, makeConfig('queue'), logger, inputs);
+
+    expect(profiles.renderContext).not.toHaveBeenCalled();
+    const message = vi.mocked(agent.followup).mock.calls[0]?.[0] as { content?: Array<{ text?: string }> };
+    expect(message.content?.[0]?.text).toContain('hello');
+    expect(message.content?.[0]?.text).not.toContain('approved private context');
   });
 });

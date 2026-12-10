@@ -26,7 +26,7 @@ describe('installQQPrompt (DSH section/context 注册)', () => {
     const sp = fakeSystemPrompt();
     const h = installQQPrompt(sp.ctx, entry());
     expect([...sp.sections.keys()].sort()).toEqual(['qqbot:persona', 'qqbot:rules']);
-    expect([...sp.contexts.keys()]).toEqual(['qqbot:turn-meta', 'qqbot:background']);
+    expect([...sp.contexts.keys()]).toEqual(['qqbot:turn-meta', 'qqbot:background', 'qqbot:personal-relationship']);
     h.dispose();
     expect(sp.sections.size).toBe(0); expect(sp.contexts.size).toBe(0);
   });
@@ -73,5 +73,14 @@ describe('installQQPrompt (DSH section/context 注册)', () => {
     current = undefined;
     expect(sp.renderContexts()).toBe('');
     h.dispose();
+  });
+
+  it('reads private relationship context lazily and emits an empty value after clearing', () => {
+    const sp = fakeSystemPrompt();
+    let profile = 'approved private profile';
+    installQQPrompt(sp.ctx, entry({ personalRelationshipContext: () => profile }));
+    expect(sp.renderContexts()).toContain(profile);
+    profile = '';
+    expect(sp.renderContexts()).not.toContain('approved private profile');
   });
 });
