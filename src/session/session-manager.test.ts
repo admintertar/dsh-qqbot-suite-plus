@@ -677,6 +677,7 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
     const config = ConfigSchema({
       appId: APP_ID, appSecret: 'secret', provider: 'p', model: 'm',
       cwd: join(env.home, 'workspace'), sessionIdleTimeout: 0,
+      access: { c2cMode: 'open', c2cAllow: [], groupMode: 'open', groupAllow: [], commandMode: 'open' },
       personas: [{ id: 'saved', name: '已保存人设', content: '# 已恢复的人设\nRESUMED_PERSONA' }],
       directPersonaId: 'saved',
     } as ImQQBotConfig);

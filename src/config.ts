@@ -11,7 +11,7 @@ export interface AccessControlConfig {
   c2cAllow: string[];
   /** 群聊访问模式 */
   groupMode: 'open' | 'allowlist' | 'disabled';
-  /** QQ 斜杠命令模式，缺省所有获准接入的发送者可用 */
+  /** QQ 斜杠命令模式，缺省普通命令仅白名单发送者可用，个人资料自助命令除外 */
   commandMode?: 'open' | 'allowlist' | 'disabled';
   /** 群聊白名单（group openid） */
   groupAllow: string[];
@@ -399,7 +399,7 @@ export const GroupMemoryConfigSchema: Schema<GroupMemoryConfig> = Schema.object(
 /** 访问控制子 Schema（独立导出：config 路由的服务端校验复用） */
 export const AccessControlSchema: Schema<AccessControlConfig> = Schema.object({
   c2cMode: Schema.union(['open', 'allowlist', 'disabled']).default('allowlist').description('C2C访问模式（默认白名单）'),
-  commandMode: Schema.union(['open', 'allowlist', 'disabled']).default('allowlist').description('斜杠命令模式（所有人／白名单／关闭，默认白名单）'),
+  commandMode: Schema.union(['open', 'allowlist', 'disabled']).default('allowlist').description('斜杠命令模式（所有人／白名单／关闭，默认白名单；私聊用户可用 /bot-profile 自助管理个人资料）'),
   c2cAllow: Schema.array(Schema.string()).default([]).description('C2C白名单（QQ OpenID）'),
   groupMode: Schema.union(['open', 'allowlist', 'disabled']).default('allowlist').description('群聊访问模式（默认白名单）'),
   groupAllow: Schema.array(Schema.string()).default([]).description('群聊白名单（群 OpenID）'),

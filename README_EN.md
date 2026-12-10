@@ -85,7 +85,7 @@ Enabling the meme tool in Drawing detects `dsh-meme` and installs it through the
 
 Slash commands share the same open / allowlist / disabled modes as chats: a message first passes the chat admission rules, then the command is authorized by sender identity. Approval and question buttons keep their own authorization. The command roster lives in a separate identity file, so switching the mode never drops the list.
 
-On first install, direct chat, group chat and slash commands default to allowlist mode, and empty lists reject unauthorized requests. Bind the account first, then add approved users and groups through settings-page pairing codes or manual OpenID entry. All three rosters support **pairing codes**, **manual bulk-adding by OpenID** and **copy/export**. OpenIDs are not QQ numbers or group numbers, so use a pairing code when an OpenID is unavailable.
+On first install, direct chat, group chat and slash commands default to allowlist mode, and an empty list denies all unauthorized requests. Bind the account in Settings first, then add authorized users and groups with pairing codes or manual OpenID entry. All three rosters (direct chat, group, commands) support **pairing codes**, **manual bulk-adding by OpenID**, and **copy/export**. OpenIDs are not QQ numbers or group numbers, so use a pairing code when an OpenID is unavailable.
 
 - **Pairing code**: generate one in account settings and have the user send it to the bot in the matching chat. The same code admits multiple people; sending it in the wrong scene does not invalidate it.
 - **Revocation**: after an identity is removed, pairing codes issued before the removal can no longer re-add it; re-authorization requires a fresh code.
