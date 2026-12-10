@@ -24,28 +24,46 @@ describe('ConfigSchema 默认值（内层外层默认必须对齐：#94-1 不变
       .toMatchObject({ extractionProvider: 'provider', extractionModel: 'model' });
   });
 
-  it('完全省略 access → c2cMode open（子 schema 默认生效）', () => {
+  it('completely omitted access defaults all inbound scopes to an empty allowlist', () => {
     const cfg = ConfigSchema({});
-    expect(cfg.access.c2cMode).toBe('open');
-    expect(cfg.access.commandMode).toBe('open');
-    expect(cfg.access.groupMode).toBe('open');
+    expect(cfg.access).toEqual({
+      c2cMode: 'allowlist', c2cAllow: [],
+      groupMode: 'allowlist', groupAllow: [],
+      commandMode: 'allowlist',
+    });
   });
 
-  it('access: {} → 子字段默认填充 open', () => {
+  it('an empty access object defaults to empty allowlists', () => {
     const cfg = ConfigSchema({ access: {} });
-    expect(cfg.access.c2cMode).toBe('open');
-    expect(cfg.access.commandMode).toBe('open');
+    expect(cfg.access).toMatchObject({
+      c2cMode: 'allowlist', c2cAllow: [],
+      groupMode: 'allowlist', groupAllow: [],
+      commandMode: 'allowlist',
+    });
   });
 
-  it('access 空值（YAML access: 后无内容）→ open', () => {
+  it('a null access value defaults to empty allowlists', () => {
     const cfg = ConfigSchema({ access: null });
-    expect(cfg.access.c2cMode).toBe('open');
-    expect(cfg.access.commandMode).toBe('open');
+    expect(cfg.access).toMatchObject({
+      c2cMode: 'allowlist', c2cAllow: [],
+      groupMode: 'allowlist', groupAllow: [],
+      commandMode: 'allowlist',
+    });
   });
 
   it('显式配置不受默认影响', () => {
     const cfg = ConfigSchema({ access: { c2cMode: 'allowlist' } });
     expect(cfg.access.c2cMode).toBe('allowlist');
+  });
+
+  it('preserves explicitly configured open access modes', () => {
+    expect(ConfigSchema({ access: {
+      c2cMode: 'open', c2cAllow: [],
+      groupMode: 'open', groupAllow: [],
+      commandMode: 'open',
+    } }).access).toMatchObject({
+      c2cMode: 'open', groupMode: 'open', commandMode: 'open',
+    });
   });
 
 

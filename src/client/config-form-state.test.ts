@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configDraft, configPatch, isConfigDirty, modelRefOf, normalizeConfig, parseConfigDraft, parseModelRef, rebaseConfig, type ConfigWire } from './config-form-state.ts';
+import { configDraft, configPatch, DEFAULT_ACCESS, isConfigDirty, modelRefOf, normalizeConfig, parseConfigDraft, parseModelRef, rebaseConfig, type ConfigWire } from './config-form-state.ts';
 
 function baseline(): ConfigWire {
   return {
@@ -9,6 +9,14 @@ function baseline(): ConfigWire {
 }
 
 describe('config form draft reconciliation', () => {
+  it('starts private chat, group, and slash-command access in deny-by-default allowlist mode', () => {
+    expect(DEFAULT_ACCESS).toEqual({
+      c2cMode: 'allowlist', c2cAllow: [],
+      groupMode: 'allowlist', groupAllow: [],
+      commandMode: 'allowlist',
+    });
+  });
+
   it('keeps a group edit while accepting a newly bound private owner and untouched fields', () => {
     const initial = baseline();
     const form: ConfigWire = { ...initial, access: { ...initial.access!, groupMode: 'allowlist', groupAllow: ['group-a'] } };

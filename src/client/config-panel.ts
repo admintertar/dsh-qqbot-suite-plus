@@ -709,11 +709,11 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   if (activeTab === 'basic') {
     tabContent.push(
       createElement('div', { className: 'imqb-cfg-group-title' }, '服务与模型'),
-      createElement(SegmentedRow<AccessMode>, { disabled: busy, label: '斜杠命令', value: access.commandMode ?? 'open', options: MODE_OPTIONS,
+      createElement(SegmentedRow<AccessMode>, { disabled: busy, label: '斜杠命令', value: access.commandMode ?? 'allowlist', options: MODE_OPTIONS,
         help: '控制谁能使用 /model、/new 等机器人命令。',
         onChange: value => patch('access', { ...access, commandMode: value }),
       }),
-      (access.commandMode ?? 'open') === 'allowlist' ? createElement(PairClaimPanel, {
+      (access.commandMode ?? 'allowlist') === 'allowlist' ? createElement(PairClaimPanel, {
         purpose: 'owner', title: '命令白名单', enabled: bindPhase === 'bound', onChange: retry,
         hint: '名单按发送者 OpenID 校验，适用于获准接入的群聊和私聊。',
       }) : null,

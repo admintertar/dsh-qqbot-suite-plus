@@ -77,15 +77,15 @@ Enabling the meme tool in Drawing detects `dsh-meme` and installs it through the
 
 | Config | Type | Default | Description |
 |------|------|--------|------|
-| `access.c2cMode` | `open`/`allowlist`/`disabled` | `open` | Direct-chat access mode |
+| `access.c2cMode` | `open`/`allowlist`/`disabled` | `allowlist` | Direct-chat access mode |
 | `access.c2cAllow` | string[] | `[]` | Direct-chat allowlist (user openid) |
-| `access.groupMode` | `open`/`allowlist`/`disabled` | `open` | Group access mode |
+| `access.groupMode` | `open`/`allowlist`/`disabled` | `allowlist` | Group access mode |
 | `access.groupAllow` | string[] | `[]` | Group allowlist (group openid) |
-| `access.commandMode` | `open`/`allowlist`/`disabled` | `open` | Slash-command mode; the allowlist is checked per sender OpenID |
+| `access.commandMode` | `open`/`allowlist`/`disabled` | `allowlist` | Slash-command mode; the allowlist is checked per sender OpenID |
 
 Slash commands share the same open / allowlist / disabled modes as chats: a message first passes the chat admission rules, then the command is authorized by sender identity. Approval and question buttons keep their own authorization. The command roster lives in a separate identity file, so switching the mode never drops the list.
 
-All three rosters (direct chat, group, commands) support three ways to add members: **pairing codes**, **manual bulk-adding by OpenID**, and **copy/export**. Note that OpenIDs are not QQ numbers or group numbers; use a pairing code when the OpenID is unavailable.
+On first install, direct chat, group chat and slash commands default to allowlist mode, and empty lists reject unauthorized requests. Bind the account first, then add approved users and groups through settings-page pairing codes or manual OpenID entry. All three rosters support **pairing codes**, **manual bulk-adding by OpenID** and **copy/export**. OpenIDs are not QQ numbers or group numbers, so use a pairing code when an OpenID is unavailable.
 
 - **Pairing code**: generate one in account settings and have the user send it to the bot in the matching chat. The same code admits multiple people; sending it in the wrong scene does not invalidate it.
 - **Revocation**: after an identity is removed, pairing codes issued before the removal can no longer re-add it; re-authorization requires a fresh code.

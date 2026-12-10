@@ -20,9 +20,7 @@ afterEach(() => {
 
 function fixture() {
   profile.dir = mkdtempSync(join(tmpdir(), 'qq-pair-admission-'));
-  const config = ConfigSchema({ appId: '12345', appSecret: 'fixture', access: {
-    c2cMode: 'allowlist', c2cAllow: [], groupMode: 'allowlist', groupAllow: [], commandMode: 'disabled',
-  } });
+  const config = ConfigSchema({ appId: '12345', appSecret: 'fixture' });
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const store = new MemberStore(join(profile.dir, 'data'), config.appId);
   let now = Date.now();
@@ -63,7 +61,7 @@ function fixture() {
     if (await runMiddlewareChain(chain, context)) agent();
     return context;
   }
-  return { service, store, send, agent, receive, expire: () => { now += 11 * 60_000; } };
+  return { config, service, store, send, agent, receive, expire: () => { now += 11 * 60_000; } };
 }
 
 describe('pairing before conversation admission', () => {
@@ -127,10 +125,17 @@ describe('pairing before conversation admission', () => {
     expect(f.send).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps ordinary, invalid and expired messages blocked without admitting their sender', async () => {
+  it('defaults private, group, and command access to empty allowlists and blocks ordinary messages', async () => {
     const f = fixture();
+    expect(f.config.access).toMatchObject({
+      c2cMode: 'allowlist', c2cAllow: [],
+      groupMode: 'allowlist', groupAllow: [],
+      commandMode: 'allowlist',
+    });
     const code = f.service.issuePairCode('allow-c2c').code;
     await f.receive('hello');
+    await f.receive('hello', { group: true, mentioned: true });
+    await f.receive('/bot-ping');
     await f.receive(`quoted code ${code}`);
     await f.receive('NOT-A-CODE');
     f.expire();
@@ -138,6 +143,7 @@ describe('pairing before conversation admission', () => {
     expect(f.send).not.toHaveBeenCalled();
     expect(f.agent).not.toHaveBeenCalled();
     expect(f.service.pairStatus().allowC2c).toEqual([]);
+    expect(f.service.pairStatus().allowGroup).toEqual([]);
     expect(f.store.memberProfiles()).toEqual({});
   });
 
