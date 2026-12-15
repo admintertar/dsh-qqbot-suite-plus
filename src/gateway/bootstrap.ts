@@ -369,7 +369,7 @@ export async function bootstrapGateway(
         id: GROUP_SAFE_PRESET, name: 'QQ Bot Suite 群聊安全预设',
         description: '仅开放当前群可用的 QQ Bot Suite 工具',
         plugins: [
-          { name: '@deepseek-ai/dsh-tool-executor-native', useHostBase: true },
+          { name: '@deepseek-ai/dsh-tool-registry-native', useHostBase: true },
           { name: new URL('../session/group-policy.js', import.meta.url).href },
         ],
       });
