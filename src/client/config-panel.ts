@@ -327,6 +327,30 @@ async function confirmSavedConfig(expected: PendingConfirmation, signal: AbortSi
   return undefined;
 }
 
+/** A replaced plugin fiber can briefly return configuration for the previous QQ account. */
+async function readConfigForAccount(expectedAppId: string | null, signal: AbortSignal): Promise<ConfigWire> {
+  const deadline = Date.now() + 5000;
+  let config: ConfigWire | undefined;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 6 && !signal.aborted; attempt += 1) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    try {
+      const response = await rpcCall<{ config: ConfigWire }>(
+        CONFIG_RPC_ENDPOINT, CONFIG_METHODS.configGet, {}, Math.min(1000, remaining), signal,
+      );
+      config = response.config;
+      if (expectedAppId === null || config.appId === expectedAppId) return config;
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < 5) await waitForReadback(signal, Math.min(400, Math.max(0, deadline - Date.now())));
+  }
+  if (config !== undefined) return config;
+  if (lastError instanceof Error) throw lastError;
+  throw new RpcError(RPC_ERROR_CODES.accountChanged, '配置账号状态尚未同步，请稍后重试。');
+}
+
 export interface ConfigPanelProps {
   bindPhase?: string;
   appId?: string | null;
@@ -458,8 +482,8 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
     let waitingForBinding = false;
     setLoading(true);
     setLoadError(null);
-    void rpcCall<{ config: ConfigWire }>(CONFIG_RPC_ENDPOINT, CONFIG_METHODS.configGet, {}, 10_000, controller.signal)
-      .then(({ config }) => {
+    void readConfigForAccount(appId === undefined ? null : appId, controller.signal)
+      .then((config) => {
         if (stopped || saveController.current !== null) return;
         if (appId !== undefined && appId !== (config.appId || null)) {
           if (appId === null && bindPhase !== 'bound') {

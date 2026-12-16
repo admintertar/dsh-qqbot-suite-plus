@@ -208,9 +208,25 @@ describe('QQ settings recovery', () => {
       : { config: { appId: 'account-b', model: 'private-model-b' } };
     const render = mount(() => ConfigPanel({ bindPhase: 'bound', appId: 'account-a' }));
     render();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(5000);
     expect(find(render(), props => !!props.onSubmit)).toBeUndefined();
     expect(find(render(), props => typeof props.children === 'string' && props.children.includes('账号已变化'))).toBeDefined();
+  });
+
+  it('retries a stale config response until the newly bound account becomes active', async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    rpcBus.dispatch = async (_endpoint, method) => {
+      if (method === CONFIG_METHODS.commands) return { commands: [] };
+      reads += 1;
+      return { config: { appId: reads < 3 ? 'account-old' : 'account-a', model: 'model-a' } };
+    };
+    const render = mount(() => ConfigPanel({ bindPhase: 'bound', appId: 'account-a' }));
+    render();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(reads).toBeGreaterThanOrEqual(3);
+    expect(find(render(), props => !!props.onSubmit)).toBeDefined();
+    expect(find(render(), props => typeof props.children === 'string' && props.children.includes('账号已变化'))).toBeUndefined();
   });
 
   it('saves with the refreshed access revision while keeping an unsaved mode edit', async () => {
