@@ -47,23 +47,6 @@ describe('config rpc handler', () => {
     expect(openMemoryFolder).toHaveBeenCalledWith('current-account');
   });
 
-  it('detects and prepares the meme library through the injected DSH package manager provider', async () => {
-    const memeLibrary = {
-      status: vi.fn(async () => ({ installed: false, canInstall: true, packDir: '', imageCount: 0, message: 'will install' })),
-      prepare: vi.fn(async (packDir: string) => ({ installed: true, canInstall: true, packDir: packDir || 'C:/profile/node_modules/dsh-meme/memes/dafeiyu-001', imageCount: 12, message: 'ready' })),
-    };
-    const { call } = createHarness({ memeLibrary });
-    expect(await call(CONFIG_METHODS.memeStatus)).toMatchObject({ ok: true, value: { status: { installed: false } } });
-    expect(await call(CONFIG_METHODS.memePrepare, { packDir: '' })).toMatchObject({ ok: true, value: { status: { installed: true, imageCount: 12 } } });
-    expect(memeLibrary.prepare).toHaveBeenCalledWith('');
-  });
-
-  it('surfaces meme install failures without writing partial config', async () => {
-    const memeLibrary = { status: vi.fn(), prepare: vi.fn(async () => { throw new Error('dsh-meme install failed'); }) };
-    const { call } = createHarness({ memeLibrary });
-    expect(await call(CONFIG_METHODS.memePrepare, {})).toMatchObject({ ok: false, error: { code: 'meme/prepare-failed', message: 'dsh-meme install failed' } });
-  });
-
   it('分发全部已知方法，未知方法报 unknown-method', async () => {
     const commands = vi.fn(() => []);
     const { call } = createHarness({

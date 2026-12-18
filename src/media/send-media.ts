@@ -5,12 +5,15 @@
  * 同一套扩展名分类与路径白名单，行为不会漂移。
  */
 import { stat } from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
-import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { createRequire } from 'node:module';
 import type { ReplyTarget } from '../types.ts';
 import type { SendFileConfig } from '../config.ts';
 import { MEDIA_ROOT } from './media-cleaner.ts';
 import { expandHomePath, resolveAgentCwd } from '../shared/dirs.ts';
+import { getProfileDir } from '../shared/index.ts';
 
 export { resolveAgentCwd };
 
@@ -72,11 +75,32 @@ export function isWithinRoot(filePath: string, root: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
+/** dsh-meme's user packs and bundled packs are trusted media roots for QQ delivery. */
+export function memeRoots(profileDir: string | null = getProfileDir()): string[] {
+  const roots = [join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'meme-packs')];
+  if (profileDir && isAbsolute(profileDir)) {
+    try {
+      const entry = createRequire(join(profileDir, 'package.json')).resolve('dsh-meme');
+      const packageRoot = dirname(entry);
+      const metadata = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')) as { name?: unknown };
+      if (metadata.name === 'dsh-meme') roots.push(join(packageRoot, 'memes'));
+    } catch {
+      // dsh-meme may be unavailable in this profile.
+    }
+  }
+  return [...new Set(roots.filter(root => existsSync(root)))];
+}
+
+export function isMemePathAllowed(filePath: string): boolean {
+  return memeRoots().some(root => isWithinRoot(filePath, root));
+}
+
 /** 路径白名单校验：restrictPaths 关闭时放行任意路径，否则限定 media + cwd + extraRoots */
 export function isPathAllowed(filePath: string, config: SendFileConfig, cwd: string): boolean {
   if (!config.restrictPaths) return true;
   return isWithinRoot(filePath, MEDIA_ROOT) || isWithinRoot(filePath, cwd)
-    || config.extraRoots.some(root => root.trim() !== '' && isWithinRoot(filePath, expandHomePath(root)));
+    || config.extraRoots.some(root => root.trim() !== '' && isWithinRoot(filePath, expandHomePath(root)))
+    || isMemePathAllowed(filePath);
 }
 
 /** sendMediaFile 的结果：成功附带元数据；缺失不抛错；失败携带原因供日志与错误信息透出 */

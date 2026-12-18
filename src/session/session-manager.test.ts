@@ -559,7 +559,7 @@ describe('QQ prompt 注册生命周期（per-agent 安装 / 释放 / live 复用
   it('群聊会话使用群聊所选的人设', async () => {
     const tools = {
       definitions: () => [
-        'qqbot_send_file', 'qqbot_draw_image', 'qqbot_describe_image', 'qqbot_send_meme',
+        'qqbot_send_file', 'qqbot_draw_image', 'qqbot_describe_image', 'send_meme',
         'qq_voice_say', 'qq_voice_stt', 'qq_voice_status',
       ].map(name => ({ name })),
       checkGuards: () => ({ reason: GROUP_TOOL_DENIED }),

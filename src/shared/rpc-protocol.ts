@@ -37,20 +37,8 @@ export const CONFIG_METHODS = {
   commands: 'commands.list',
   modelOptions: 'model.options',
   modelCatalog: 'model.catalog',
-  memeStatus: 'meme.status',
-  memePrepare: 'meme.prepare',
   memoryFolderOpen: 'memory.folder.open',
 } as const;
-
-/** Host-owned dsh-meme installation and the pack selected for QQ delivery. */
-export interface MemeLibraryStatus {
-  installed: boolean;
-  canInstall: boolean;
-  packDir: string;
-  imageCount: number;
-  application?: string;
-  message: string;
-}
 
 /** Input modality values exposed by the host model catalog. */
 export type ModelInputModality = 'text' | 'image';

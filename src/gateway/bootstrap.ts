@@ -26,7 +26,6 @@ import type { ChatScope, Logger } from '../types.ts';
 import { AccountAccessService } from '../runtime/account-service.ts';
 import { createAccountRpcHandler } from '../runtime/account-routes.ts';
 import { createConfigRpcHandler, type ConfigRpcOptions } from '../runtime/config-routes.ts';
-import { createMemeLibraryProvider } from '../runtime/meme-library.ts';
 import { openMemoryFolder } from '../runtime/memory-folder.ts';
 import { accountPortraitDirectory } from '../features/group-memory/portrait-path.ts';
 import { PLUGIN_HOME } from '../shared/dirs.ts';
@@ -46,13 +45,24 @@ import { ensureVisionInputModal, registerDescribeImageTool } from '../media/visi
 import { registerSendFileTool, type MediaSenderLike } from '../media/send-file-tool.ts';
 import { registerDrawingTool } from '../media/drawing-tool.ts';
 import { registerVoiceTools } from '../media/voice-tools.ts';
-import { registerMemeTool } from '../media/meme-tool.ts';
 import { MediaTaskQueue } from '../media/media-task-queue.ts';
 import { ProactiveGreeting } from '../features/proactive-greeting.ts';
 import { DeliverablesDeliverer } from '../transport/deliverables.ts';
 import { GROUP_SAFE_PRESET } from '../shared/group-preset.ts';
 import { captureSyntheticGroupReply, captureSyntheticMedia, captureSyntheticReply, isSyntheticGroupActive, watchSyntheticGroupIngress } from './test-ingress.ts';
 import { registerRelationshipProposalTool } from '../features/personal-relationships/proposal-tool.ts';
+
+interface MemeToolGateRegistry {
+  guard?(policy: (execution: { name: string; agent?: object }) => string | undefined): unknown;
+}
+
+function installMemeToolGate(ctx: Context, manager: SessionManager, enabled: boolean): void {
+  const tools = ctx.get('tools') as MemeToolGateRegistry | undefined;
+  tools?.guard?.(({ name, agent }) => {
+    if (name !== 'send_meme' || !agent || enabled) return undefined;
+    return manager.findByAgent(agent as never) ? 'QQ Bot Suite 已关闭表情包发送。' : undefined;
+  });
+}
 
 /**
  * interaction 统一分发器：按 button_data 的顶层 `t` 判别字段，路由到对应
@@ -79,6 +89,7 @@ export async function bootstrapGateway(
 ): Promise<void> {
   const manager = new SessionManager(ctx, agents, config, logger);
   ctx.provide('qqbot-session-manager', manager);
+  installMemeToolGate(ctx, manager, config.meme.enabled);
 
   manager.accountAccess = new AccountAccessService(config, logger);
   // 配置端点：配置读写 + 配置页候选数据（命令清单、模型/预设）
@@ -87,7 +98,6 @@ export async function bootstrapGateway(
     boundAppId: () => config.appId || null,
     commands: () => describeCommands({ manager, config, logger }),
     modelOptions: createModelOptionsProvider(ctx, logger),
-    memeLibrary: createMemeLibraryProvider(ctx),
     openMemoryFolder,
   };
   const configHandler = createConfigRpcHandler(logger, configOptions);
@@ -358,7 +368,6 @@ export async function bootstrapGateway(
   registerSendFileTool(ctx, mediaSender, manager, config, logger, turnTracker);
   registerDrawingTool(ctx, config.drawing, logger, mediaTasks, mediaSender, mediaTargetForAgent);
   registerVoiceTools(ctx, config.voice, config.sendFile, config.cwd, logger, mediaTasks, mediaSender, mediaTargetForAgent, notifyMediaTaskFailure);
-  registerMemeTool(ctx, config.meme, config.sendFile, config.cwd, logger);
   registerRelationshipProposalTool(ctx, manager, logger);
 
   // The restriction lives in the preset itself so desktop-initiated resumes inherit it too.

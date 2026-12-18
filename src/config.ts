@@ -46,9 +46,6 @@ export interface GateConfig {
 
 export interface MemeConfig {
   enabled: boolean;
-  packDir: string;
-  chance: number;
-  maxRecent: number;
 }
 
 export interface VoiceConfig {
@@ -297,10 +294,7 @@ export const GateConfigSchema: Schema<GateConfig> = Schema.object({
 
 export const MemeConfigSchema: Schema<MemeConfig> = Schema.object({
   enabled: Schema.boolean().default(true),
-  packDir: Schema.string().default(''),
-  chance: Schema.number().min(0).max(1).default(0.6),
-  maxRecent: Schema.number().min(0).max(100).default(3),
-}).default({ enabled: true, packDir: '', chance: 0.6, maxRecent: 3 });
+}).default({ enabled: true });
 
 export const VoiceConfigSchema: Schema<VoiceConfig> = Schema.object({
   enabled: Schema.boolean().default(true),

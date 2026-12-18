@@ -78,7 +78,7 @@ const DEFAULT_GATE: GateConfigWire = {
   botIds: [],
 };
 
-const DEFAULT_MEME: MemeConfigWire = { enabled: true, packDir: '', chance: 0.6, maxRecent: 3 };
+const DEFAULT_MEME: MemeConfigWire = { enabled: true };
 const DEFAULT_VOICE: VoiceConfigWire = {
   enabled: true, ttsProvider: 'custom', asrProvider: 'custom', ttsBaseUrl: '', ttsProtocol: 'gptsovits', ttsModel: '', ttsVoice: 'default',
   ttsFormat: 'wav', asrBaseUrl: '', asrModel: 'whisper-large-v3-turbo', autoSend: true, timeoutMs: 120_000,
@@ -388,8 +388,6 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   const [{ chat: modelChoices, vision: visionChoices }, setCatalogOptions] = useState(EMPTY_MODEL_OPTIONS);
   const [modelChoicesLoading, setModelChoicesLoading] = useState(false);
   const [modelChoicesError, setModelChoicesError] = useState(false);
-  const [memeStatus, setMemeStatus] = useState<{ installed: boolean; canInstall: boolean; packDir: string; imageCount: number; message: string } | null>(null);
-  const [memeStatusBusy, setMemeStatusBusy] = useState(false);
   const [memoryFolderBusy, setMemoryFolderBusy] = useState(false);
   const [memoryFolderError, setMemoryFolderError] = useState('');
   const [selectedPersonaId, setSelectedPersonaId] = useState('');
@@ -424,19 +422,6 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       .finally(() => { if (!controller.signal.aborted) setPresetsLoading(false); });
     return () => controller.abort();
   }, [bindPhase, appId]);
-
-  const refreshMemeStatus = useCallback((signal?: AbortSignal): void => {
-    if (bindPhase !== 'bound') return;
-    const packDir = draftRef.current?.form.meme?.packDir ?? '';
-    void rpcCall<{ status: NonNullable<typeof memeStatus> }>(CONFIG_RPC_ENDPOINT, CONFIG_METHODS.memeStatus, { packDir }, 15_000, signal)
-      .then(({ status }) => { if (!signal?.aborted) setMemeStatus(status); })
-      .catch(() => { if (!signal?.aborted) setMemeStatus(null); });
-  }, [bindPhase, appId]);
-  useEffect(() => {
-    const controller = new AbortController();
-    refreshMemeStatus(controller.signal);
-    return () => controller.abort();
-  }, [refreshMemeStatus]);
 
   // 模型候选：一次 RPC 取回全部提供方的公开模型（服务端聚合，避免 N 次往返），
   // 合并成「提供方/模型」一项并按提供方分组；单个提供方失败只缺该组。
@@ -676,53 +661,6 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   const updateGreeting = (value: Partial<GreetingConfigWire>): void => patch('greeting', { ...greeting, ...value });
   const updateVoice = (value: Partial<VoiceConfigWire>): void => patch('voice', { ...voice, ...value });
   const updateDrawing = (value: Partial<DrawingConfigWire>): void => patch('drawing', { ...drawing, ...value });
-  const activateMemePack = (packDir: string): void => {
-    const roots = [...new Set([...(sendFile.extraRoots ?? []), packDir])];
-    patch('sendFile', { ...sendFile, extraRoots: roots });
-    patch('meme', { ...meme, enabled: true, packDir });
-  };
-  const enableMemeLibrary = async (): Promise<void> => {
-    setMemeStatusBusy(true);
-    setMemeStatus(current => current
-      ? { ...current, message: current.installed ? '正在检测并配置表情包图库…' : '未检测到 dsh-meme，正在通过 DSH 插件管理器自动安装…' }
-      : { installed: false, canInstall: true, packDir: '', imageCount: 0, message: '正在检测 dsh-meme，并在缺失时自动安装…' });
-    try {
-      const { status } = await rpcCall<{ status: NonNullable<typeof memeStatus> & { application?: string } }>(
-        CONFIG_RPC_ENDPOINT, CONFIG_METHODS.memePrepare, { packDir: meme.packDir }, 180_000,
-      );
-      setMemeStatus(status);
-      const selectedPack = status.packDir;
-      if (selectedPack) {
-        activateMemePack(selectedPack);
-        setResult({ kind: 'confirmed', message: status.message });
-      }
-    } catch (error) {
-      // Installing dsh-meme changes the active profile bundle list. The host may
-      // HMR-replace this RPC fiber before its install result reaches the browser.
-      let installed: NonNullable<typeof memeStatus> | undefined;
-      for (let attempt = 0; attempt < 30 && installed === undefined; attempt += 1) {
-        await new Promise(resolve => setTimeout(resolve, 2_000));
-        try {
-          const response = await rpcCall<{ status: NonNullable<typeof memeStatus> }>(
-            CONFIG_RPC_ENDPOINT, CONFIG_METHODS.memeStatus, { packDir: meme.packDir }, 10_000,
-          );
-          if (response.status.installed && response.status.imageCount > 0 && response.status.packDir) installed = response.status;
-        } catch {
-          // The Host may still be composing the newly installed bundle.
-        }
-      }
-      if (installed?.packDir) {
-        setMemeStatus(installed);
-        activateMemePack(installed.packDir);
-        setResult({ kind: 'confirmed', message: 'dsh-meme 已安装，图库配置已填入，请保存后使用。' });
-      } else {
-        setResult({ kind: 'failed', message: error instanceof Error ? error.message : String(error) });
-        refreshMemeStatus();
-      }
-    } finally {
-      setMemeStatusBusy(false);
-    }
-  };
   const scopeModel = (scope: 'direct' | 'group') => createElement(ComboboxField, {
     id: `imqq-${scope}-model`, label: '模型', value: modelRefOf({ provider: form[`${scope}Provider`], model: form[`${scope}Model`] }),
     placeholder: '跟随基本设置', inheritLabel: '跟随基本设置', options: modelChoices, loading: modelChoicesLoading, disabled: busy,
@@ -1031,19 +969,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       ], onChange: value => updateDrawing({ protocol: value }) }),
       createElement(NumberRow, { label: '请求超时', value: Math.round(drawing.timeoutMs / 1000), minimum: 3, maximum: 600, suffix: '秒', onChange: value => updateDrawing({ timeoutMs: value * 1000 }) }),
       createElement('div', { className: 'imqb-cfg-group-title' }, '表情包'),
-      createElement(ToggleRow, { label: '启用表情包工具', checked: meme.enabled, onChange: value => {
-        if (!value) patch('meme', { ...meme, enabled: false });
-        else void enableMemeLibrary();
-      } }),
-      createElement(SettingRow, { label: '图库状态', help: memeStatus?.message ?? '正在检测 dsh-meme…' },
-        createElement(Button, { variant: 'outline', size: 'sm', disabled: memeStatusBusy || busy || !memeStatus?.canInstall,
-          onClick: () => void enableMemeLibrary() }, memeStatusBusy ? '正在安装并配置…' : memeStatus?.installed ? '配置表情包图库' : '安装并配置 dsh-meme')),
-      createElement(NumberRow, { label: '每次回复发送概率', value: Math.round(meme.chance * 100), minimum: 0, maximum: 100, suffix: '%',
-        onChange: value => patch('meme', { ...meme, chance: value / 100 }) }),
-      createElement(TextRow, { label: '表情包图库目录', value: meme.packDir, placeholder: '留空自动检索',
-        help: '留空时自动检索 DSH/meme-packs 图库。为发送表情包，请将图库目录加入上方「额外文件目录」。', onChange: value => patch('meme', { ...meme, packDir: value }) }),
-      createElement(NumberRow, { label: '避免重复的近期图片数', value: meme.maxRecent, minimum: 1, maximum: 100,
-        onChange: value => patch('meme', { ...meme, maxRecent: value }) }),
+      createElement(ToggleRow, { label: '启用表情包', checked: meme.enabled, onChange: value => patch('meme', { enabled: value }) }),
       createElement('div', { className: 'imqb-cfg-group-title' }, '角色提示词'),
       createElement(TextRow, { label: '角色外观设定', value: drawing.characterPrompt, multiline: true,
         onChange: value => updateDrawing({ characterPrompt: value }) }),

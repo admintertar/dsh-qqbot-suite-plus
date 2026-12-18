@@ -14,7 +14,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 import type { ImQQBotConfig } from '../config.ts';
 import type { DshAgent, SessionManager } from '../session/index.ts';
 import type { Logger, ReplyTarget } from '../types.ts';
-import { isPathAllowed, resolveAgentCwd, sendMediaFile, type MediaSenderLike } from './send-media.ts';
+import { isMemePathAllowed, isPathAllowed, resolveAgentCwd, sendMediaFile, type MediaSenderLike } from './send-media.ts';
 import type { DeliveryTargetResolver } from '../transport/turn-tracker.ts';
 
 /** 工具名（qqbot 前缀避免与其他通道的同名工具冲突） */
@@ -141,7 +141,11 @@ export function registerSendFileTool(
 
       // 2. 校验文件 + 路径白名单
       const absPath = resolve(file_path);
-      if (!isPathAllowed(absPath, config.sendFile, cwd)) {
+      const isMeme = isMemePathAllowed(absPath);
+      if (isMeme && !manager.memeEnabled()) {
+        throw new Error('QQ Bot Suite 已关闭表情包发送。');
+      }
+      if (!isPathAllowed(absPath, config.sendFile, cwd) && !isMeme) {
         throw new Error(`qqbot_send_file: file_path 不在允许的目录内: ${absPath}`);
       }
       if (!existsSync(absPath)) {

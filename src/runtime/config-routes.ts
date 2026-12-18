@@ -32,7 +32,6 @@ import { CONFIG_METHODS, RPC_ERROR_CODES } from '../shared/rpc-protocol.ts';
 import { prepareExtraRoots, type HostPathStyle } from '../shared/extra-roots.ts';
 import { MESSAGE_HANDLING_MODES, type MessageHandlingMode } from '../shared/message-handling-mode.ts';
 import type { ModelOptionsProvider } from './model-options.ts';
-import type { MemeLibraryProvider } from './meme-library.ts';
 
 /** 配置端点的行为注入 */
 export interface ConfigRpcOptions {
@@ -44,8 +43,6 @@ export interface ConfigRpcOptions {
   commands?: () => unknown;
   /** 模型/预设候选；缺省时各方法返回空列表（设置页降级为文本输入） */
   modelOptions?: ModelOptionsProvider;
-  /** Optional DSH package-manager integration used for the meme dependency. */
-  memeLibrary?: MemeLibraryProvider;
   openMemoryFolder?: (appId: string) => Promise<void>;
   /** 配置写入处理（默认：最小合并写入 profile patch） */
   onUpdateConfig?: (config: Record<string, unknown>) => boolean;
@@ -253,22 +250,6 @@ export function createConfigRpcHandler(logger: Logger, options: ConfigRpcOptions
         })));
         return rpcOk({ providers: catalog });
       }
-      case CONFIG_METHODS.memeStatus:
-        return rpcOk({ status: await options.memeLibrary?.status(
-          typeof payload.packDir === 'string' ? payload.packDir : '',
-        ) ?? {
-          installed: false, canInstall: false, packDir: '', imageCount: 0,
-          message: '无法检测 dsh-meme，请在 DSH 插件页确认安装状态。',
-        } });
-      case CONFIG_METHODS.memePrepare:
-        if (!options.memeLibrary) return rpcFailure('meme/unavailable', '当前 DSH 运行时不支持插件安装服务，请在 DSH 插件页安装 dsh-meme。');
-        try {
-          return rpcOk({ status: await options.memeLibrary.prepare(
-            typeof payload.packDir === 'string' ? payload.packDir : '',
-          ) });
-        } catch (error) {
-          return rpcFailure('meme/prepare-failed', error instanceof Error ? error.message : String(error));
-        }
       default:
         return rpcFailure(RPC_ERROR_CODES.unknownMethod, `未知方法: ${method}`);
     }

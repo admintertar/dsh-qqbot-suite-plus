@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { isGrantedMedia } from '../media/group-media.ts';
+import { isMemePathAllowed } from '../media/send-media.ts';
 import { isSuiteTool } from '../media/suite-tools.ts';
 import { GROUP_TOOL_DENIED } from '../shared/group-preset.ts';
 import { isSyntheticTestAgent } from './synthetic-test.ts';
@@ -17,6 +18,8 @@ interface ScopedTools {
 
 interface SessionManagerLike {
   findBySessionId(sessionId: string): { scope: string; peerId: string; senderId: string } | undefined;
+  findByAgent(agent: object): { scope: string } | undefined;
+  memeEnabled(): boolean;
   personalRelationships: {
     get(scope: 'c2c', peerId: string, senderId: string): { proposalConsent: boolean; styleLearning: boolean };
   };
@@ -26,8 +29,8 @@ interface SessionManagerLike {
 export function apply(ctx: Context): void {
   const tools = ctx.get('tools') as ScopedTools;
   const manager = ctx.get('qqbot-session-manager') as SessionManagerLike | undefined;
-  const names = ['qqbot_send_file', 'qqbot_draw_image', 'qqbot_describe_image', 'qqbot_send_meme', 'qq_voice_say', 'qq_voice_stt', 'qq_voice_status'];
-  const allow = names.filter(name => isSuiteTool(tools.get(name)));
+  const names = ['qqbot_send_file', 'qqbot_draw_image', 'qqbot_describe_image', 'send_meme', 'qq_voice_say', 'qq_voice_stt', 'qq_voice_status'];
+  const allow = names.filter(name => name === 'send_meme' ? tools.get(name) !== undefined : isSuiteTool(tools.get(name)));
   tools.restrict({ allow });
   tools.guard(({ name, agent, arguments: input }) => {
     if (name === 'qqbot_suite_policy_check') return GROUP_TOOL_DENIED;
@@ -57,11 +60,27 @@ export function apply(ctx: Context): void {
       }
     }
     if (agent && isSyntheticTestAgent(agent)) return '群记忆测试期间暂停工具调用，只进行文字问答。';
-    if (!allow.includes(name) || !agent || !isSuiteTool(tools.get(name, agent))) return GROUP_TOOL_DENIED;
+    const dshMemeTool = name === 'send_meme';
+    if (dshMemeTool && (!agent || manager?.findByAgent(agent)?.scope !== 'group')) return GROUP_TOOL_DENIED;
+    if (dshMemeTool && manager?.memeEnabled() !== true) return 'QQ Bot Suite 已关闭表情包发送。';
+    if (!allow.includes(name) || !agent || (dshMemeTool
+      ? tools.get(name, agent) === undefined
+      : !isSuiteTool(tools.get(name, agent)))) return GROUP_TOOL_DENIED;
     const args = (input ?? {}) as Record<string, unknown>;
-    if ((name === 'qqbot_send_file' || name === 'qqbot_send_meme') && args.target !== undefined) return '群聊工具只允许向当前群发送。';
+    if (name === 'qqbot_send_file' && args.target !== undefined) return '群聊工具只允许向当前群发送。';
+    const memePath = typeof args.file_path === 'string' && isMemePathAllowed(args.file_path);
+    if (name === 'qqbot_send_file' && memePath && manager?.memeEnabled() !== true) {
+      return 'QQ Bot Suite 已关闭表情包发送。';
+    }
+    if (name === 'send_meme' && args.action === 'send'
+      && (typeof args.path !== 'string' || !isMemePathAllowed(args.path))) {
+      return 'send_meme 只能发送 dsh-meme 图库中的图片。';
+    }
     const pathKey = pathArguments[name];
-    if (pathKey && !isGrantedMedia(agent, args[pathKey])) return '只能使用本会话收到或生成的媒体。';
+    if (pathKey && !isGrantedMedia(agent, args[pathKey])
+      && !(name === 'qqbot_send_file' && memePath)) {
+      return '只能使用本会话收到/生成的媒体或 dsh-meme 图库图片。';
+    }
     return undefined;
   });
 }

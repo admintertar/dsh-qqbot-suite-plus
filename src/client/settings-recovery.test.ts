@@ -480,36 +480,6 @@ describe('QQ settings recovery', () => {
     expect(writes[0]?.drawing).not.toHaveProperty('provider');
   });
 
-  it('installs and configures dsh-meme when enabling the meme tool', async () => {
-    vi.useFakeTimers();
-    const writes: Record<string, unknown>[] = [];
-    const packDir = 'C:/profile/node_modules/dsh-meme/memes/dafeiyu-001';
-    rpcBus.dispatch = async (_endpoint, method, payload) => {
-      if (method === CONFIG_METHODS.memeStatus) return {
-        status: { installed: false, canInstall: true, packDir: '', imageCount: 0, message: '将自动安装 dsh-meme' },
-      };
-      if (method === CONFIG_METHODS.memePrepare) return {
-        status: { installed: true, canInstall: true, packDir, imageCount: 24, message: '图库配置已填入' },
-      };
-      if (method === CONFIG_METHODS.configSet) { writes.push(payload); return { ok: true }; }
-      if (method === CONFIG_METHODS.configGet) return { config: { appId: 'bot', meme: { enabled: false, packDir: '', chance: 0.6, maxRecent: 3 }, sendFile: { restrictPaths: true, extraRoots: [], sendPresentedFiles: true, maxFiles: 4 } } };
-      return { config: { appId: 'bot' } };
-    };
-    const render = mount(() => ConfigPanel({ bindPhase: 'bound', appId: 'bot' }));
-    render();
-    await vi.advanceTimersByTimeAsync(0);
-    find(render(), props => props.id === 'imqq-tab-drawing')!.props.onClick!();
-    find(render(), props => props.label === '启用表情包工具')!.props.onChange!(true);
-    await vi.advanceTimersByTimeAsync(0);
-    const meme = find(render(), props => props.label === '表情包图库目录');
-    expect(meme?.props.value).toBe(packDir);
-    find(render(), props => props.children === '保存')!.props.onClick?.();
-    find(render(), props => !!props.onSubmit)!.props.onSubmit!({ preventDefault() {} });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(writes[0]?.meme).toMatchObject({ enabled: true, packDir });
-    expect(writes[0]?.sendFile).toMatchObject({ extraRoots: [packDir] });
-  });
-
   it('edits extra send roots one at a time and keeps them as an array', async () => {
     vi.useFakeTimers();
     const writes: Record<string, unknown>[] = [];
@@ -609,7 +579,6 @@ describe('QQ settings recovery', () => {
       if (method === CONFIG_METHODS.commands) return { commands: [{ name: 'bot-profile', aliases: [], description: '查看自己的关系资料', category: 'qqbot', scope: 'c2c' }] };
       if (method === CONFIG_METHODS.modelOptions) return { providers: [], presets: [] };
       if (method === CONFIG_METHODS.modelCatalog) return { providers: [] };
-      if (method === CONFIG_METHODS.memeStatus) return { status: { installed: true, canInstall: false, packDir: '', imageCount: 0, message: '' } };
       if (method === CONFIG_METHODS.configSet) {
         config = { ...config, ...(payload as ConfigWire) };
         return { ok: true };

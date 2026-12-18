@@ -440,6 +440,10 @@ export class SessionManager {
     return this.modelResolver.listProviders();
   }
 
+  memeEnabled(): boolean {
+    return this.config.meme.enabled;
+  }
+
   // ── 会话状态 / 统计 ──
 
   getSessionRecord(scope: ChatScope, peerId: string): SessionRecord | undefined {
@@ -572,8 +576,8 @@ export class SessionManager {
     const tools = agent.ctx.get('tools') as { definitions?(scope?: unknown): Array<{ name?: string }>; checkGuards?(input: unknown): { reason?: string } | undefined } | undefined;
     const visible = tools?.definitions?.(agent);
     const denial = tools?.checkGuards?.({ name: 'qqbot_suite_policy_check', arguments: {}, agent });
-    const allowed = new Set(['qqbot_send_file', 'qqbot_draw_image', 'qqbot_describe_image', 'qqbot_send_meme', 'qq_voice_say', 'qq_voice_stt', 'qq_voice_status']);
-    const required = new Set(['qqbot_send_file', 'qqbot_draw_image', 'qqbot_send_meme', 'qq_voice_say', 'qq_voice_stt', 'qq_voice_status']);
+    const allowed = new Set(['qqbot_send_file', 'qqbot_draw_image', 'qqbot_describe_image', 'send_meme', 'qq_voice_say', 'qq_voice_stt', 'qq_voice_status']);
+    const required = new Set(['qqbot_send_file', 'qqbot_draw_image', 'send_meme', 'qq_voice_say', 'qq_voice_stt', 'qq_voice_status']);
     const registered = new Set(visible?.map(definition => definition.name).filter((name): name is string => typeof name === 'string'));
     if (!visible || [...required].some(name => !registered.has(name))
       || [...registered].some(name => !allowed.has(name)) || denial?.reason !== GROUP_TOOL_DENIED) {
