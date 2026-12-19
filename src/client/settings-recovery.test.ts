@@ -1,4 +1,4 @@
-import { isValidElement, type ReactElement, type ReactNode } from 'react';
+import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_METHODS, CONFIG_METHODS, ACCOUNT_RPC_ENDPOINT, CONFIG_RPC_ENDPOINT, RPC_ERROR_CODES } from '../shared/rpc-protocol.ts';
 import type { PairChallenge } from '../shared/pairing-protocol.ts';
@@ -37,6 +37,9 @@ vi.mock('./styles.ts', () => ({
   usePairingStyles() {},
   useConfigPanelStyles() {},
   useBindPanelStyles() {},
+  bindClass: (...names: unknown[]) => names.filter(Boolean).join(' '),
+  configClass: (...names: unknown[]) => names.filter(Boolean).join(' '),
+  pairingClass: (...names: unknown[]) => names.filter(Boolean).join(' '),
   installBindPanelStyles: () => () => {},
 }));
 
@@ -115,13 +118,16 @@ interface TestProps {
   children?: ReactNode;
   footer?: ReactNode;
   id?: string;
-  role?: string;
   className?: string;
   disabled?: boolean;
   label?: string;
   maxLength?: number;
   items?: readonly { id: string; label: ReactNode }[];
   options?: readonly ComboboxOption[];
+  size?: 'sm' | 'md';
+  panelId?: string;
+  role?: string;
+  'aria-selected'?: boolean;
   panelNotice?: string;
   roots?: readonly string[];
   value?: string;
@@ -142,6 +148,24 @@ function find(tree: ReactNode, predicate: (props: TestProps) => boolean): ReactE
   }
   if (!isValidElement<TestProps>(tree)) return undefined;
   if (predicate(tree.props)) return tree;
+  if (Array.isArray((tree.props as unknown as { items?: unknown }).items)
+    && tree.props.value !== undefined && tree.props.onChange !== undefined) {
+    const props = tree.props as unknown as {
+      items: Array<{ value: string; label: ReactNode; id: string; panelId: string }>;
+      value: string;
+      onChange: (value: string) => void;
+    };
+    const tabElements = props.items.map(item => createElement('button', {
+      key: item.value,
+      id: item.id,
+      role: 'tab',
+      'aria-controls': item.panelId,
+      'aria-selected': item.value === props.value,
+      tabIndex: item.value === props.value ? 0 : -1,
+      onClick: () => props.onChange(item.value),
+    }, item.label));
+    return find(tabElements, predicate);
+  }
   return find(tree.props.children, predicate) ?? find(tree.props.anchor, predicate) ?? find(tree.props.footer, predicate);
 }
 

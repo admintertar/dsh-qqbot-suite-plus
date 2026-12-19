@@ -31,6 +31,7 @@ import {
 import { CONFIG_METHODS, RPC_ERROR_CODES } from '../shared/rpc-protocol.ts';
 import { prepareExtraRoots, type HostPathStyle } from '../shared/extra-roots.ts';
 import { MESSAGE_HANDLING_MODES, type MessageHandlingMode } from '../shared/message-handling-mode.ts';
+import { MAX_SESSION_IDLE_TIMEOUT_MS } from '../shared/session-idle-timeout.ts';
 import type { ModelOptionsProvider } from './model-options.ts';
 
 /** 配置端点的行为注入 */
@@ -85,7 +86,7 @@ const EDITABLE_CONFIG_SCHEMAS: Record<string, (value: unknown, previous?: unknow
     flushIntervalMs: (value) => boundedNumber(value, 'groupMemory.flushIntervalMs', 60_000, 3_600_000),
   }),
   textChunkLimit: (v) => boundedNumber(v, 'textChunkLimit', 1, 5000),
-  sessionIdleTimeout: (v) => boundedNumber(v, 'sessionIdleTimeout', 0, Number.MAX_SAFE_INTEGER),
+  sessionIdleTimeout: (v) => boundedNumber(v, 'sessionIdleTimeout', 0, MAX_SESSION_IDLE_TIMEOUT_MS),
   maxQueue: (v) => boundedNumber(v, 'maxQueue', 0, 200),
   processingTimeoutMs: (v) => boundedNumber(v, 'processingTimeoutMs', 0, Number.MAX_SAFE_INTEGER),
   askTimeoutMs: (v) => boundedNumber(v, 'askTimeoutMs', 0, Number.MAX_SAFE_INTEGER),

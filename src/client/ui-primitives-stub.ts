@@ -13,6 +13,7 @@ export const Input = stub();
 export const Modal = stub();
 export const Switch = stub();
 export const SegmentedControl = stub();
+export const SegmentedTabs = stub();
 export const DisclosureRow = stub();
 export const IconCheckOutlineRegular = stub();
 export const IconChevronDownOutlineRegular = stub();

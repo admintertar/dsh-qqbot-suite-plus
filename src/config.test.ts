@@ -71,9 +71,9 @@ describe('ConfigSchema 默认值（内层外层默认必须对齐：#94-1 不变
     expect(ConfigSchema({ access: { commandMode } }).access.commandMode).toBe(commandMode);
   });
 
-  it('闲置会话默认 30 分钟回收', () => {
+  it('默认不主动回收闲置会话', () => {
     const cfg = ConfigSchema({});
-    expect(cfg.sessionIdleTimeout).toBe(30 * 60 * 1000);
+    expect(cfg.sessionIdleTimeout).toBe(0);
   });
 
   it.each([

@@ -37,7 +37,7 @@ npx @deepseek-ai/dsh web --profile qqbot-suite
 | `groupPersonaId`      | string              | `''`                     | 群聊使用的人设 ID                                   |
 | `textChunkLimit`      | number              | `4500`                   | 单条消息最大字符数                                 |
 | `streaming`           | boolean             | `true`                   | 是否启用流式输出（群聊始终不启用）                         |
-| `sessionIdleTimeout`  | number              | `1800000`                | 会话闲置超时(ms)，默认 30 分钟；`<=0` 表示不回收           |
+| `sessionIdleTimeout`  | number              | `0`                     | 会话闲置超时(ms)，默认不回收；`<=0` 由宿主管控           |
 | `processingTimeoutMs` | number              | `1800000`                | 处理超时(ms)，超时中断当前 turn；`<=0` 表示不超时          |
 | `maxQueue`            | number              | `20`                     | 并发队列最大长度（queue 模式忙时缓冲合并上限）                |
 | `messageHandlingMode` | `queue`/`interrupt` | `queue`                  | 消息处理方式：排队／插话                              |

@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isValidElement, type ReactNode } from 'react';
-import { ConnectionStatusRow, submitManualCredentials } from './bind-page.ts';
+import { accountMetaRow, ConnectionStatusRow, FAQ_URL, ISSUES_URL, submitManualCredentials } from './bind-page.ts';
 import { BIND_METHODS, BIND_RPC_ENDPOINT } from '../shared/rpc-protocol.ts';
 import { RpcError, type RpcResultLike } from './rpc.ts';
 
@@ -88,5 +88,21 @@ describe('gateway connection status', () => {
     expect(content).toContain('上次读取：已连接');
     expect(content).toContain('上次 Ping 28 ms');
     expect(content).toContain('无法获取最新连接状态');
+  });
+});
+
+describe('account card links', () => {
+  it('renders official FAQ and issue links next to the version metadata', () => {
+    const row = accountMetaRow();
+    expect(isValidElement(row)).toBe(true);
+    if (!isValidElement<{ children?: ReactNode }>(row)) return;
+
+    const children = row.props.children as ReactNode[];
+    const links = children.filter(child => isValidElement(child) && child.type === 'a');
+    expect(links).toHaveLength(2);
+    expect((links[0] as { props: { href: string; target: string; rel: string; children: string } }).props)
+      .toMatchObject({ href: FAQ_URL, target: '_blank', rel: 'noreferrer noopener', children: '常见问题' });
+    expect((links[1] as { props: { href: string; target: string; rel: string; children: string } }).props)
+      .toMatchObject({ href: ISSUES_URL, target: '_blank', rel: 'noreferrer noopener', children: '意见反馈' });
   });
 });

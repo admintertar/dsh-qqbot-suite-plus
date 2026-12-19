@@ -25,9 +25,10 @@ export interface DshAgent {
   readonly ctx: Context;
   /** 当前生命周期状态（用于判断是否正在生成） */
   readonly status: 'idle' | 'running';
+  /** Durable model selection provided by supported DSH hosts. */
   readonly model?: {
-    current(): Readonly<{ provider: string; model: string; reasoningEffort?: string }> | undefined;
-    select(selection: Readonly<{ provider: string; model: string; reasoningEffort?: string }>): void;
+    current?(): ModelSelectionLike | undefined;
+    select?(selection: ModelSelectionLike): void;
   };
   /** 底层 session（fork 时作为 source；snapshotEvents 用于统计/导出） */
   readonly session: {
@@ -43,6 +44,21 @@ export interface DshAgent {
   /** 运行一个非 turn 维护任务（compact 等需要 idle 时串行执行的操作） */
   runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;
 }
+
+/** Minimal model choice shape shared with the host Agent API. */
+export interface ModelSelectionLike {
+  readonly provider: string;
+  readonly model: string;
+  readonly reasoningEffort?: string;
+}
+
+export type ModelSwitchOutcome =
+  | { kind: 'in-place' }
+  | { kind: 'fork' }
+  | { kind: 'unrecorded' }
+  | { kind: 'reset' }
+  | { kind: 'deferred' }
+  | { kind: 'persistence-failed' };
 
 /** compactNow 返回结果的精简视图（只取展示所需字段） */
 export interface CompactionResultLike {
@@ -98,7 +114,7 @@ export interface DshAgentRegistry {
   /** 从持久化存储恢复 session */
   resume(options: {
     resumeSessionId: string;
-    agentOptions?: { provider?: string; model?: string };
+    agentOptions?: { provider?: string; model?: string; reasoningEffort?: string };
     setup?: AgentSetup;
   }): Promise<DshAgentHandle>;
   /** 创建全新 session */
@@ -108,7 +124,7 @@ export interface DshAgentRegistry {
     seed?: readonly unknown[];
     /** 继承前缀长度（seeded fork 用，对齐宿官方 commands.fork） */
     inheritedEventCount?: number;
-    agentOptions?: { provider?: string; model?: string };
+    agentOptions?: { provider?: string; model?: string; reasoningEffort?: string };
     setup?: AgentSetup;
   }): Promise<DshAgentHandle>;
 }

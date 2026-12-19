@@ -1,0 +1,49 @@
+
+.imqb-pair { min-width: 0; container-type: inline-size; display: grid; gap: 10px; margin: 4px 0 16px; padding: 12px; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-settings-card-fill); color: var(--dsw-alias-label-primary); font: var(--dsw-font-xs-13); }
+.imqb-pairHeader, .imqb-pairToolbar, .imqb-pairMemberActions, .imqb-pairMemberEdit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.imqb-pairHeader { gap: 12px; }
+.imqb-pairTitle { display: flex; align-items: baseline; gap: 6px; min-width: 0; font: var(--dsw-font-xs-strong-13); }
+.imqb-pairTitle strong { font-weight: inherit; }
+.imqb-pairCount, .imqb-pairHint, .imqb-pairMemberMeta { font: var(--dsw-font-xxs-12); color: var(--dsw-alias-label-secondary); }
+.imqb-pairToolbar { margin-left: auto; }
+.imqb-pairHint { margin: 0; overflow-wrap: anywhere; }
+.imqb-pairHint[role="status"] { white-space: pre-line; }
+.imqb-pairError { margin: 0; color: var(--dsw-alias-state-error-primary); font: var(--dsw-font-xxs-12); }
+.imqb-pairMembers { list-style: none; padding: 0; margin: 0; }
+.imqb-pairMember { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0 2px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.imqb-pairMember + .imqb-pairMember { margin-top: 10px; }
+.imqb-pairMemberMain { min-width: 0; display: grid; gap: 4px; }
+.imqb-pairMemberName { font: var(--dsw-font-xs-strong-13); overflow-wrap: anywhere; }
+.imqb-pairIdentity { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.imqb-pairMemberOpenId { min-width: 0; font: var(--dsw-font-xxs-12); font-family: var(--ds-font-family-code); color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; user-select: text; }
+.imqb-pairCopy { flex: none; }
+.imqb-pairMemberEdit { justify-content: flex-end; max-width: 280px; }
+.imqb-pairMemberEdit > .imqb-pairMemberEditInput:first-child { flex: 1 1 120px; min-width: 0; }
+.imqb-pairDialog { display: grid; gap: 12px; color: var(--dsw-alias-label-primary); }
+.imqb-pairSectionTitle { margin: 0; font: var(--dsw-font-xs-strong-13); }
+.imqb-pairSteps { margin: 0; padding-left: 18px; font: var(--dsw-font-xxs-12); color: var(--dsw-alias-label-secondary); }
+.imqb-pairExample { margin: 0; padding: 8px 10px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-2); white-space: pre-wrap; font: var(--dsw-font-xxs-12); overflow-wrap: anywhere; }
+.imqb-pairTextarea { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-3); font: inherit; color: var(--dsw-alias-label-primary); line-height: 1.5; resize: vertical; }
+.imqb-pairTextarea:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .imqb-pairTextarea { font-size: 16px; }
+}
+.imqb-pairModal { width: min(560px, calc(100vw - 32px)); max-height: 100%; overflow: hidden; }
+.imqb-pairManual { display: grid; gap: 10px; padding: 8px 0; }
+.imqb-pairResults { display: grid; gap: 10px; padding-top: 12px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.imqb-pairResultList { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow-y: auto; }
+.imqb-pairResult { display: grid; gap: 4px; padding: 10px 0; }
+.imqb-pairResult + .imqb-pairResult { border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.imqb-pairResultTitle, .imqb-pairFooter { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.imqb-pairResultState { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }
+.imqb-pairFooter { flex-wrap: wrap; }
+.imqb-pairCodeCard { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-2); }
+.imqb-pairCodeMain, .imqb-pairCodeActions { display: flex; align-items: center; gap: 8px; }
+.imqb-pairCodeValue { font: var(--dsw-font-l-24); font-weight: 500; letter-spacing: 4px; }
+.imqb-pairCodeMeta { font: var(--dsw-font-xxs-12); color: var(--dsw-alias-label-secondary); }
+@container (max-width: 480px) {
+  .imqb-pairHeader { flex-direction: column; align-items: stretch; gap: 8px; }
+  .imqb-pairToolbar { margin-left: 0; }
+  .imqb-pairMember { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .imqb-pairMemberActions, .imqb-pairMemberEdit { justify-content: flex-end; margin-left: auto; }
+}

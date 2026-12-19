@@ -8,13 +8,16 @@
  * 并叠加跨版本不变量：单一产物横跨 dshReleases 声明的全部宿主版本。
  */
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { defineConfig } from 'tsdown';
+import { transform as transformCss } from 'lightningcss';
 
 /** 包清单：模块 id 与展示版本都取这里，保证与发布包一致。 */
 const MANIFEST = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { name: string; version: string };
 
 /** 浏览器模块 id：与包名一致（宿主按包名注册 boot 图行），改名发布时须同步。 */
 const ID = MANIFEST.name;
+const CSS_MODULE_PREFIX = '\0dsh-qqbot-css:';
 
 /**
  * 平台种子表：宿主 PLATFORM_MODULES 在全部已声明 dshReleases 上的交集
@@ -80,6 +83,34 @@ export default defineConfig({
     alwaysBundle: (specifier: string) => !isSeedModule(specifier),
   },
   plugins: [
+    {
+      // Keep CSS Modules inside the browser factory. DSH's plugin loader does
+      // not load an adjacent CSS asset, so each module exports both its scoped
+      // class map and its compiled stylesheet for the existing style lifecycle.
+      name: 'dsh-qqbot-css-modules',
+      resolveId(source: string, importer: string | undefined) {
+        if (!source.endsWith('.module.css')) return null;
+        const file = importer === undefined ? resolve(source) : resolve(dirname(importer), source);
+        // Keep the virtual module out of tsdown's built-in CSS asset pipeline.
+        return CSS_MODULE_PREFIX + file + '.js';
+      },
+      load(id: string) {
+        if (!id.startsWith(CSS_MODULE_PREFIX)) return null;
+        const file = id.slice(CSS_MODULE_PREFIX.length, -'.js'.length);
+        this.addWatchFile(file);
+        const compiled = transformCss({
+          filename: file,
+          code: readFileSync(file),
+          cssModules: { pattern: '[hash]_[local]' },
+        });
+        const classes = Object.fromEntries(
+          Object.entries(compiled.exports ?? {}).map(([name, value]) => [name, value.name]),
+        );
+        return `const styles = ${JSON.stringify(classes)};\n`
+          + `styles.__css = ${JSON.stringify(compiled.code.toString())};\n`
+          + 'export default styles;';
+      },
+    },
     {
       // purity gate：宿主运行时「require 未命中模块表即抛」的构建期镜像。
       // 只允许种子表 / vendored / inline-safe / 生成 remote；跨插件协作走 cordis 服务。

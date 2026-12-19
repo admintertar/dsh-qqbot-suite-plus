@@ -9,6 +9,7 @@
  */
 import {
   createElement,
+  type ComponentProps,
   Fragment,
   useCallback,
   useEffect,
@@ -16,27 +17,33 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Input } from '@deepseek-ai/dsh-client-ui-primitives';
+import { createPortal } from 'react-dom';
+import { Input, MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives';
+import { configClass } from './styles.ts';
 import { SettingRow } from './setting-row.ts';
 import { comboboxRows, moveHighlight, type ComboboxOption } from './combobox-logic.ts';
 
 /** 点击面板外部关闭（与宿主浮层一致的指针语义；不依赖宿主内部 hook 的版本） */
 function useDismissOnOutsidePointer(
   root: RefObject<HTMLElement | null>,
+  menu: RefObject<HTMLElement | null>,
   open: boolean,
   setOpen: (open: boolean) => void,
 ): void {
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent): void => {
-      if (event.target instanceof Node && root.current?.contains(event.target) !== true) setOpen(false);
+      if (event.target instanceof Node
+        && root.current?.contains(event.target) !== true
+        && menu.current?.contains(event.target) !== true) setOpen(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [root, open, setOpen]);
+  }, [menu, root, open, setOpen]);
 }
 
 export type { ComboboxOption } from './combobox-logic.ts';
@@ -79,7 +86,7 @@ export function ComboboxField({
   const [query, setQuery] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  useDismissOnOutsidePointer(rootRef, open, setOpen);
+  useDismissOnOutsidePointer(rootRef, listRef, open, setOpen);
 
   const rows = useMemo(() => comboboxRows(options, inheritLabel, query), [inheritLabel, options, query]);
 
@@ -129,6 +136,7 @@ export function ComboboxField({
           select(row);
           return;
         }
+        if (open) event.preventDefault();
         setOpen(false);
         return;
       }
@@ -153,21 +161,84 @@ export function ComboboxField({
     }
   }, [active, moved, open, rows, select]);
 
+  const listboxId = `${id}-listbox`;
+  const anchorName = `--imqb-combo-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const panel = open && typeof document !== 'undefined'
+    ? createPortal(createElement(MenuSurface, {
+      className: configClass('imqb-combo-panel'),
+      id: listboxId,
+      role: 'listbox',
+      'aria-label': `${label}选项`,
+      ref: listRef,
+      compact: true,
+      'data-menu-surface': '',
+      'data-menu-material': 'translucent',
+      style: { '--imqb-combo-anchor-name': anchorName } as CSSProperties,
+    } as ComponentProps<typeof MenuSurface>,
+    panelNotice === undefined ? null : createElement('div', { className: configClass('imqb-combo-notice'), role: 'status' }, panelNotice),
+    loading
+      ? createElement('div', { className: configClass('imqb-combo-empty') }, '加载中…')
+      : rows.length === 0
+        ? createElement('div', { className: configClass('imqb-combo-empty') }, '无可选项，可直接输入')
+        : rows.map((row, index) => createElement(Fragment, { key: row.value === '' ? '\u0000inherit' : row.value },
+          row.group !== undefined && row.group !== '' && row.group !== rows[index - 1]?.group
+            ? createElement('div', { id: `${id}-group-${index}`, className: configClass('imqb-combo-group'), role: 'presentation' }, row.group)
+            : null,
+          createElement('div', {
+            id: `${id}-opt-${index}`,
+            role: 'option',
+            'aria-selected': index === active,
+            'aria-disabled': row.disabled === true,
+            'data-active': index === active ? 'true' : undefined,
+            className: configClass(
+              'imqb-combo-option',
+              index === active && 'imqb-combo-option--active',
+              row.disabled === true && 'imqb-combo-option--disabled',
+            ),
+            onMouseEnter: () => {
+              if (row.disabled === true) return;
+              setMoved(true);
+              setActive(index);
+            },
+            onMouseDown: (event: { preventDefault(): void }) => event.preventDefault(),
+            onClick: () => select(row),
+          },
+          createElement('span', { className: configClass('imqb-combo-option-main') },
+            createElement('span', { className: configClass('imqb-combo-option-label') }, row.label),
+            row.hint !== undefined && row.hint !== '' && row.hint !== row.label
+              ? createElement('span', { className: configClass('imqb-combo-option-hint') }, row.hint)
+              : null,
+          ),
+          row.disabled === true
+            ? createElement('span', { className: configClass('imqb-combo-option-badge') }, row.disabledReason ?? '不可用')
+            : row.value === value
+              ? createElement('span', { className: configClass('imqb-combo-option-check'), 'aria-hidden': 'true' }, '✓')
+              : null,
+          ),
+        )),
+    ), document.body)
+    : null;
+
   return createElement(SettingRow, { label, help, htmlFor: id },
-    createElement('div', { className: 'imqb-combo', ref: rootRef },
+    createElement('div', {
+      className: configClass('imqb-combo'),
+      ref: rootRef,
+      style: { '--imqb-combo-anchor-name': anchorName } as CSSProperties,
+    },
       createElement(Input, {
         id,
         value,
         placeholder,
         disabled,
-        className: 'imqb-combo-input',
+        className: configClass('imqb-combo-input'),
         autoComplete: 'off',
         role: 'combobox',
         'aria-expanded': open,
-        'aria-controls': `${id}-listbox`,
+        'aria-controls': listboxId,
         'aria-autocomplete': 'list',
-        'aria-activedescendant': open && active >= 0 ? `${id}-opt-${active}` : undefined,
+        'aria-activedescendant': open && !loading && active >= 0 ? `${id}-opt-${active}` : undefined,
         onClick: () => setOpen(true),
+        onFocus: () => setOpen(true),
         onChange: (event: { target: { value: string } }) => {
           onChange(event.target.value);
           setQuery(event.target.value);
@@ -175,52 +246,7 @@ export function ComboboxField({
         },
         onKeyDown,
       }),
-      open
-        ? createElement('div', {
-          className: 'imqb-combo-panel',
-          id: `${id}-listbox`,
-          role: 'listbox',
-          ref: listRef,
-        },
-        panelNotice === undefined ? null : createElement('div', { className: 'imqb-combo-notice', role: 'status' }, panelNotice),
-        loading
-          ? createElement('div', { className: 'imqb-combo-empty' }, '加载中…')
-          : rows.length === 0
-            ? createElement('div', { className: 'imqb-combo-empty' }, '无可选项，可直接输入')
-            : rows.map((row, index) => createElement(Fragment, { key: row.value === '' ? '\u0000inherit' : row.value },
-              // 相邻同组只渲染一次标题；「继承」空项无 group，不会被标题打断
-              row.group !== undefined && row.group !== '' && row.group !== rows[index - 1]?.group
-                ? createElement('div', { className: 'imqb-combo-group', role: 'presentation' }, row.group)
-                : null,
-              createElement('div', {
-                id: `${id}-opt-${index}`,
-                role: 'option',
-                'aria-selected': index === active,
-                'data-active': index === active ? 'true' : undefined,
-                className: [
-                  'imqb-combo-option',
-                  index === active ? 'imqb-combo-option--active' : '',
-                  row.disabled === true ? 'imqb-combo-option--disabled' : '',
-                ].filter(Boolean).join(' '),
-                onMouseEnter: () => { setMoved(true); setActive(index); },
-                onMouseDown: (event: { preventDefault(): void }) => event.preventDefault(),
-                onClick: () => select(row),
-              },
-              createElement('span', { className: 'imqb-combo-option-main' },
-                createElement('span', { className: 'imqb-combo-option-label' }, row.label),
-                row.hint !== undefined && row.hint !== '' && row.hint !== row.label
-                  ? createElement('span', { className: 'imqb-combo-option-hint' }, row.hint)
-                  : null,
-              ),
-              row.disabled === true
-                ? createElement('span', { className: 'imqb-combo-option-badge' }, row.disabledReason ?? '不可用')
-                : row.value === value
-                  ? createElement('span', { className: 'imqb-combo-option-check', 'aria-hidden': 'true' }, '✓')
-                  : null,
-              ),
-            )),
-        )
-        : null,
+      panel,
     ),
   );
 }

@@ -6,3 +6,9 @@ lib/**/*.map
 .dsh-sessions/
 *.tsbuildinfo
 cordis.dev.yml
+# Local visual-validation fixtures and unpacked upstream theme packages
+.tmp-css-test/
+# Local package archives produced for installation or release checks
+*.tgz
+# Local market/release synchronization checkout
+market-src/

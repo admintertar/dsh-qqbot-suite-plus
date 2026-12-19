@@ -10,7 +10,7 @@
  * 保留上游的回复、模型与提示词设置，并管理账号访问范围。
  */
 import { createElement, createRef, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, IconChevronDownOutlineRegular, Input, Menu, Switch, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, IconChevronDownOutlineRegular, Input, Menu, Switch, SegmentedControl, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives';
 
 import { rpcCall, RpcError } from './rpc.ts';
 import { CONFIG_METHODS, CONFIG_RPC_ENDPOINT, RPC_ERROR_CODES, type ModelCatalogResult } from '../shared/rpc-protocol.ts';
@@ -24,9 +24,10 @@ import { ComboboxField, type ComboboxOption } from './combobox-field.ts';
 import { modelCatalogOptions } from './combobox-logic.ts';
 import type { SlashCommandDescriptor } from '../shared/command-protocol.ts';
 import { PairClaimPanel } from './qq-pairing.ts';
-import { useConfigPanelStyles } from './styles.ts';
+import { configClass, useConfigPanelStyles } from './styles.ts';
 import { SettingRow } from './setting-row.ts';
 import { drawingPresets, drawingProviderFor } from '../shared/drawing-providers.ts';
+import { MAX_SESSION_IDLE_TIMEOUT_MS } from '../shared/session-idle-timeout.ts';
 
 /** 访问模式分段选择行 */
 function SegmentedRow<T extends string = AccessMode>({ label, help, value, options, onChange, disabled = false }: {
@@ -112,7 +113,7 @@ function ToggleRow({ label, checked, onChange }: { label: string; checked: boole
   return createElement(SettingRow, { label }, createElement(Switch, { label, checked, onChange }));
 }
 
-function TextRow({ label, value, onChange, help, placeholder, multiline = false, secret = false, maxLength }: {
+function TextRow({ label, value, onChange, help, placeholder, multiline = false, secret = false, maxLength, last = false }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -121,12 +122,13 @@ function TextRow({ label, value, onChange, help, placeholder, multiline = false,
   multiline?: boolean;
   secret?: boolean;
   maxLength?: number;
+  last?: boolean;
 }): ReactNode {
   const id = useId();
-  return createElement(SettingRow, { label, help, htmlFor: id },
+  return createElement(SettingRow, { label, help, htmlFor: id, last },
     multiline
-      ? createElement('textarea', { id, className: 'imqb-cfg-textarea', 'aria-label': label, value, placeholder, rows: 3, maxLength, onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value) })
-      : createElement(Input, { id, className: 'imqb-cfg-input', 'aria-label': label, type: secret ? 'password' : 'text', value, placeholder, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(event.target.value) }),
+      ? createElement('textarea', { id, className: configClass('imqb-cfg-textarea'), 'aria-label': label, value, placeholder, rows: 3, maxLength, onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value) })
+      : createElement(Input, { id, className: configClass('imqb-cfg-input'), 'aria-label': label, type: secret ? 'password' : 'text', value, placeholder, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(event.target.value) }),
   );
 }
 
@@ -144,16 +146,16 @@ function ExtraRootsRow({ roots, hostPathStyle, disabled, onChange }: {
   };
 
   return createElement(SettingRow, { label: '额外文件目录', help: '允许机器人读取并发送这些目录中的文件。媒体目录和 Agent 工作目录默认允许。' },
-    createElement('div', { className: 'imqb-cfg-roots' },
-      roots.length === 0 ? createElement('p', { className: 'imqb-cfg-hint' }, '尚未添加额外目录。') : null,
+    createElement('div', { className: configClass('imqb-cfg-roots') },
+      roots.length === 0 ? createElement('p', { className: configClass('imqb-cfg-hint') }, '尚未添加额外目录。') : null,
       ...roots.map((root, index) => {
         const error = extraRootError(root, hostPathStyle);
         const inputId = `imqq-extra-root-${index}`;
         const errorId = `${inputId}-error`;
-        return createElement('div', { key: index, className: 'imqb-cfg-root-entry' },
+        return createElement('div', { key: index, className: configClass('imqb-cfg-root-entry') },
           createElement(Input, {
             id: inputId,
-            className: 'imqb-cfg-input',
+            className: configClass('imqb-cfg-input'),
             'aria-label': `额外文件目录 ${index + 1}`,
             'aria-invalid': error !== null,
             ...(error === null ? {} : { 'aria-describedby': errorId }),
@@ -168,7 +170,7 @@ function ExtraRootsRow({ roots, hostPathStyle, disabled, onChange }: {
             'aria-label': `删除额外文件目录 ${index + 1}`,
             onClick: () => removeRoot(index),
           }, '删除'),
-          error === null ? null : createElement('p', { id: errorId, className: 'imqb-cfg-root-error', role: 'alert' }, error),
+          error === null ? null : createElement('p', { id: errorId, className: configClass('imqb-cfg-root-error'), role: 'alert' }, error),
         );
       }),
       createElement(Button, {
@@ -190,10 +192,10 @@ function NumberRow({ label, value, onChange, minimum = 0, maximum, suffix }: {
   const id = useId();
   const [unit, help] = (suffix ?? '').split('，');
   return createElement(SettingRow, { label, help, htmlFor: id },
-    createElement('div', { className: 'imqb-cfg-quantity' },
-      createElement(Input, { id, className: 'imqb-cfg-number', 'aria-label': label, type: 'number', min: minimum, max: maximum, value,
+    createElement('div', { className: configClass('imqb-cfg-quantity') },
+      createElement(Input, { id, className: configClass('imqb-cfg-number'), 'aria-label': label, type: 'number', min: minimum, max: maximum, value,
         onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(numberValue(event, minimum, maximum)) }),
-      unit ? createElement('span', { className: 'imqb-cfg-hint' }, unit) : null),
+      unit ? createElement('span', { className: configClass('imqb-cfg-hint') }, unit) : null),
   );
 }
 
@@ -225,12 +227,12 @@ function selectMenuElement<Value extends string>({ label, value, options, onChan
     anchor: createElement('button', {
       ref: trigger,
       type: 'button',
-      className: 'imqb-cfg-select-trigger',
+      className: configClass('imqb-cfg-select-trigger'),
       'aria-label': label,
       'aria-haspopup': 'menu',
       'aria-expanded': open,
       onClick: onToggle,
-    }, selectedLabel, createElement(IconChevronDownOutlineRegular, { className: 'imqb-cfg-select-chevron' })),
+    }, selectedLabel, createElement(IconChevronDownOutlineRegular, { className: configClass('imqb-cfg-select-chevron') })),
   });
 }
 
@@ -571,44 +573,29 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
   }, [busy, replaceDraft]);
 
   const retry = (): void => { setReload((value) => value + 1); };
-  const loadFeedback = loadError === null ? null : createElement('div', { className: 'imqb-cfg-feedback', role: 'alert' },
-    createElement('p', { className: 'imqb-cfg-note imqb-cfg-note--error' }, `配置加载失败：${loadError}`),
+  const loadFeedback = loadError === null ? null : createElement('div', { className: configClass('imqb-cfg-feedback'), role: 'alert' },
+    createElement('p', { className: configClass('imqb-cfg-note imqb-cfg-note--error') }, `配置加载失败：${loadError}`),
     createElement(Button, { variant: 'ghost', size: 'sm', onClick: retry, disabled: loading || busy }, loading ? '重试中…' : '重试'),
   );
-  const layout = (content: ReactNode, footer?: ReactNode): ReactNode => createElement('div', { className: 'imqb-cfg-layout' },
-    createElement('div', { className: 'imqb-cfg-tabs', role: 'tablist', 'aria-label': 'QQ 机器人设置' },
-      ...SETTINGS_TABS.map(tab => createElement('button', {
-        key: tab.id,
-        type: 'button',
-        role: 'tab',
-        id: `imqq-tab-${tab.id}`,
-        'aria-selected': activeTab === tab.id,
-        'aria-controls': `imqq-panel-${tab.id}`,
-        tabIndex: activeTab === tab.id ? 0 : -1,
-        className: `imqb-cfg-tab${activeTab === tab.id ? ' is-active' : ''}`,
-        onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
-          const currentIndex = SETTINGS_TABS.findIndex(item => item.id === activeTab);
-          const nextIndex = event.key === 'ArrowRight' ? (currentIndex + 1) % SETTINGS_TABS.length
-            : event.key === 'ArrowLeft' ? (currentIndex + SETTINGS_TABS.length - 1) % SETTINGS_TABS.length : -1;
-          if (nextIndex >= 0) {
-            event.preventDefault();
-            const nextTab = SETTINGS_TABS[nextIndex];
-            if (nextTab !== undefined) {
-              setActiveTab(nextTab.id);
-              document.getElementById(`imqq-tab-${nextTab.id}`)?.focus();
-            }
-          }
-        },
-        onClick: () => setActiveTab(tab.id),
-      }, tab.label)),
-    ),
-    createElement('div', { key: activeTab, className: 'imqb-cfg-panel', tabIndex: 0, role: 'tabpanel', id: `imqq-panel-${activeTab}`, 'aria-labelledby': `imqq-tab-${activeTab}` },
+  const layout = (content: ReactNode, footer?: ReactNode): ReactNode => createElement('div', { className: configClass('imqb-cfg-layout') },
+    createElement(SegmentedTabs<string>, {
+      items: SETTINGS_TABS.map(tab => ({ value: tab.id, label: tab.label, id: 'imqq-tab-' + tab.id, panelId: 'imqq-panel-' + tab.id })) as [
+        { value: string; label: string; id: string; panelId: string },
+        ...{ value: string; label: string; id: string; panelId: string }[],
+      ],
+      value: activeTab,
+      onChange: (value: string) => setActiveTab(value as (typeof SETTINGS_TABS)[number]['id']),
+      label: 'QQ 机器人设置',
+      className: configClass('imqb-cfg-tabs'),
+      size: 'md',
+    }),
+      createElement('div', { key: activeTab, className: configClass('imqb-cfg-panel'), tabIndex: -1, role: 'tabpanel', id: `imqq-panel-${activeTab}`, 'aria-labelledby': `imqq-tab-${activeTab}` },
       activeTab === 'basic' ? bindingPanel : null, content),
     footer,
   );
   if (draft === null) {
     return layout(createElement('div', { 'aria-busy': loading }, loadFeedback,
-      loading ? createElement('p', { className: 'imqb-cfg-hint', role: 'status', style: { padding: '12px 0' } }, '正在加载配置…') : null,
+      loading ? createElement('p', { className: configClass('imqb-cfg-hint', 'imqb-cfg-loading'), role: 'status' }, '正在加载配置…') : null,
     ));
   }
 
@@ -671,7 +658,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
 
   if (activeTab === 'basic') {
     tabContent.push(
-      createElement('div', { className: 'imqb-cfg-group-title' }, '服务与模型'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '服务与模型'),
       createElement(SegmentedRow<AccessMode>, { disabled: busy, label: '斜杠命令', value: access.commandMode ?? 'allowlist', options: MODE_OPTIONS,
         help: '控制谁能使用 /model、/new 等普通命令。已获准接入的用户可使用 /bot-profile 管理自己的关系资料；关闭斜杠命令会同时禁用该命令。',
         onChange: value => patch('access', { ...access, commandMode: value }),
@@ -680,7 +667,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
         purpose: 'owner', title: '命令白名单', enabled: bindPhase === 'bound', onChange: retry,
         hint: '名单按发送者 OpenID 校验，适用于获准接入的群聊和私聊。',
       }) : null,
-      commandsError ? createElement('p', { className: 'imqb-cmd-error', role: 'alert' }, `命令清单加载失败：${commandsError}`) : null,
+      commandsError ? createElement('p', { className: configClass('imqb-cmd-error'), role: 'alert' }, `命令清单加载失败：${commandsError}`) : null,
       createElement(SlashCommandList, { commands }),
       createElement(ComboboxField, {
         key: 'model', id: 'imqq-model', label: '模型', value: modelRef,
@@ -701,7 +688,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
         help: '支持绝对路径或以 ~ 开头。该目录下的文件可被机器人读取并发送到 QQ。', onChange: value => patch('cwd', value) }),
       createElement(ToggleRow, { label: '显示工具调用成功结果', checked: form.showToolResults ?? false, onChange: value => patch('showToolResults', value) }),
       createElement(ToggleRow, { label: '调试日志', checked: form.debug ?? false, onChange: value => patch('debug', value) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '媒体与文件'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '媒体与文件'),
       createElement(ToggleRow, { label: '视觉理解', checked: form.vision?.enabled ?? false,
         onChange: value => patch('vision', { ...vision, enabled: value }) }),
       createElement(ComboboxField, {
@@ -715,12 +702,12 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       createElement(NumberRow, { label: '视觉输出上限', value: vision.maxTokens, minimum: 1, maximum: 32768, suffix: 'tokens', onChange: value => patch('vision', { ...vision, maxTokens: value }) }),
       createElement(NumberRow, { label: '视觉请求超时', value: vision.timeoutMs / 1000, minimum: 1, maximum: 600, suffix: '秒', onChange: value => patch('vision', { ...vision, timeoutMs: value * 1000 }) }),
       createElement(TextRow, { label: '默认图片描述提示词', value: vision.defaultPrompt, multiline: true, onChange: value => patch('vision', { ...vision, defaultPrompt: value }) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '消息与会话'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '消息与会话'),
       createElement(SegmentedRow<MessageHandlingMode>, { label: '消息处理方式', help: '排队会在当前任务结束后处理新消息。插话会把新消息加入当前任务，模型完成正在进行的步骤后读取。',
         value: form.messageHandlingMode ?? 'queue', options: MESSAGE_HANDLING_OPTIONS, disabled: busy, onChange: value => patch('messageHandlingMode', value) }),
       createElement(NumberRow, { label: '繁忙消息队列上限', value: form.maxQueue ?? 20, minimum: 1, maximum: 200, onChange: value => patch('maxQueue', value) }),
       createElement(NumberRow, { label: '单条消息字符上限', value: form.textChunkLimit ?? 4500, minimum: 500, maximum: 5000, onChange: value => patch('textChunkLimit', value) }),
-      createElement(NumberRow, { label: '会话闲置回收', value: Math.round((form.sessionIdleTimeout ?? 1_800_000) / 60_000), minimum: 0, maximum: Math.floor(Number.MAX_SAFE_INTEGER / 60_000), suffix: '分钟，0 表示不回收', onChange: value => patch('sessionIdleTimeout', value * 60_000) }),
+      createElement(NumberRow, { label: '会话闲置回收', value: Math.round((form.sessionIdleTimeout ?? 0) / 60_000), minimum: 0, maximum: MAX_SESSION_IDLE_TIMEOUT_MS / 60_000, suffix: '分钟，0 表示不回收（默认）', onChange: value => patch('sessionIdleTimeout', value * 60_000) }),
       createElement(NumberRow, { label: '回合处理超时', value: Math.round((form.processingTimeoutMs ?? 1_800_000) / 60_000), minimum: 0, maximum: Math.floor(Number.MAX_SAFE_INTEGER / 60_000), suffix: '分钟，0 表示不超时', onChange: value => patch('processingTimeoutMs', value * 60_000) }),
       createElement(NumberRow, { label: '提问等待时间', value: Math.round((form.askTimeoutMs ?? 300_000) / 60_000), minimum: 1, suffix: '分钟', onChange: value => patch('askTimeoutMs', value * 60_000) }),
       createElement(SelectRow<'off' | 'c2c' | 'all'>, { label: '非 QQ 回合主动推送', value: form.proactiveDelivery?.externalTurns ?? 'c2c', open: openSelectMenu === '非 QQ 回合主动推送', onToggle: () => setOpenSelectMenu(openSelectMenu === '非 QQ 回合主动推送' ? null : '非 QQ 回合主动推送'), onClose: () => setOpenSelectMenu(null), options: [
@@ -745,7 +732,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
 
   if (activeTab === 'private') {
     tabContent.push(
-      createElement('div', { className: 'imqb-cfg-group-title' }, '私聊接入'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '私聊接入'),
       scopeModel('direct'),
       createElement(SegmentedRow<AccessMode>, { disabled: busy, label: '私聊访问', value: access.c2cMode, options: MODE_OPTIONS,
         onChange: value => patch('access', { ...access, c2cMode: value }) }),
@@ -754,7 +741,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       createElement(ToggleRow, { label: '流式输出', checked: form.streaming ?? true, onChange: value => patch('streaming', value) }),
       createElement(SelectRow<string>, { label: '私聊人设', value: form.directPersonaId ?? '', open: openSelectMenu === '私聊人设', onToggle: () => setOpenSelectMenu(openSelectMenu === '私聊人设' ? null : '私聊人设'), onClose: () => setOpenSelectMenu(null), options: personaOptions,
         onChange: value => patch('directPersonaId', value) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '主动问候'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '主动问候'),
       createElement(ToggleRow, { label: '启用私聊主动问候', checked: greeting.enabled, onChange: value => updateGreeting({ enabled: value }) }),
       createElement(NumberRow, { label: '问候开始时间', value: greeting.quietStartHour, minimum: 0, maximum: 23, suffix: '时', onChange: value => updateGreeting({ quietStartHour: value }) }),
       createElement(NumberRow, { label: '问候结束时间', value: greeting.quietEndHour, minimum: 0, maximum: 23, suffix: '时', onChange: value => updateGreeting({ quietEndHour: value }) }),
@@ -765,14 +752,14 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       createElement(NumberRow, { label: '时区偏移', value: greeting.tzOffsetHours, minimum: -12, maximum: 14, suffix: '小时', onChange: value => updateGreeting({ tzOffsetHours: value }) }),
       createElement(TextRow, { label: '问候语', value: greeting.greetings.join('\n'), multiline: true,
         help: '每行一条。留空时使用内置问候语。', onChange: value => updateGreeting({ greetings: value.split('\n') }) }),
-      createElement('p', { className: 'imqb-cfg-hint' }, '只会问候先发起过私聊的用户。每条问候语单独一行。'),
+      createElement('p', { className: configClass('imqb-cfg-hint') }, '只会问候先发起过私聊的用户。每条问候语单独一行。'),
     );
   }
 
   if (activeTab === 'group') {
     const adminPrompt = adminPromptOf(gate.files.adminOpenids);
     tabContent.push(
-      createElement('div', { className: 'imqb-cfg-group-title' }, '群聊接入'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '群聊接入'),
       scopeModel('group'),
       createElement(ComboboxField, {
         id: 'imqq-group-preset', label: 'Agent 预设', value: form.groupPreset === GROUP_SAFE_PRESET ? '' : form.groupPreset ?? '',
@@ -792,9 +779,9 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       createElement(NumberRow, { label: '群聊历史条数', value: form.historyLimit ?? 10, minimum: 0, maximum: 100, onChange: value => patch('historyLimit', value) }),
       createElement(SelectRow<string>, { label: '群聊人设', value: form.groupPersonaId ?? '', open: openSelectMenu === '群聊人设', onToggle: () => setOpenSelectMenu(openSelectMenu === '群聊人设' ? null : '群聊人设'), onClose: () => setOpenSelectMenu(null), options: personaOptions,
         onChange: value => patch('groupPersonaId', value) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '群记忆'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '群记忆'),
       createElement(ToggleRow, { label: '启用群记忆', checked: groupMemory.enabled, onChange: enabled => patch('groupMemory', { ...groupMemory, enabled }) }),
-      groupMemory.enabled && createElement('p', { className: 'imqb-cfg-hint' }, '记忆只收录通过上方「群聊访问」的群消息。选择「白名单」时仅收录名单中的群；「关闭」时不收录。普通群消息无需 @ 机器人。'),
+      groupMemory.enabled && createElement('p', { className: configClass('imqb-cfg-hint') }, '记忆只收录通过上方「群聊访问」的群消息。选择「白名单」时仅收录名单中的群；「关闭」时不收录。普通群消息无需 @ 机器人。'),
       groupMemory.enabled && createElement(ComboboxField, {
         id: 'imqq-memory-extraction-model', label: '提取记忆模型',
         value: modelRefOf({ provider: groupMemory.extractionProvider, model: groupMemory.extractionModel }),
@@ -813,10 +800,10 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       groupMemory.enabled && createElement(NumberRow, { label: '立即整理条数', value: groupMemory.maxMessages, minimum: 100, maximum: 100_000, suffix: '条，每群独立计数，达到此数量时提前触发整理', onChange: maxMessages => patch('groupMemory', { ...groupMemory, maxMessages }) }),
       groupMemory.enabled && createElement(NumberRow, { label: '待整理队列大小', value: groupMemory.maxBytes, minimum: 1_000_000, maximum: 500_000_000, suffix: '字节，队列同时最多保留 100000 条待整理消息', onChange: maxBytes => patch('groupMemory', { ...groupMemory, maxBytes }) }),
       groupMemory.enabled && createElement(NumberRow, { label: '整理间隔', value: groupMemory.flushIntervalMs / 60_000, minimum: 1, maximum: 60, suffix: '分钟', onChange: minutes => patch('groupMemory', { ...groupMemory, flushIntervalMs: minutes * 60_000 }) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '群消息暂存'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '群消息暂存'),
       createElement(NumberRow, { label: '暂存消息上限', value: gate.backlogMax, minimum: 0, maximum: 1000, suffix: '条，供后续获准回复时参考', onChange: value => updateGate({ backlogMax: value }) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '接话频控'),
-      gate.enabled && createElement('p', { className: 'imqb-cfg-hint' }, '关闭「群聊需要 @ 机器人」后，普通群消息才参与概率接话。'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '接话频控'),
+      gate.enabled && createElement('p', { className: configClass('imqb-cfg-hint') }, '关闭「群聊需要 @ 机器人」后，普通群消息才参与概率接话。'),
       createElement(ToggleRow, { label: '启用群聊频控', checked: gate.enabled, onChange: value => updateGate({ enabled: value }) }),
       gate.enabled && createElement(NumberRow, { label: '接话概率', value: Math.round(gate.chance * 100), minimum: 0, maximum: 100, suffix: '%', onChange: value => updateGate({ chance: value / 100 }) }),
       gate.enabled && createElement(NumberRow, { label: '防抖合并时间', value: Math.round(gate.debounceMs / 1000), minimum: 5, suffix: '秒', onChange: value => updateGate({ debounceMs: value * 1000 }) }),
@@ -829,13 +816,13 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       gate.enabled && gate.invalid.enabled && createElement(ToggleRow, { label: '过滤纯标点', checked: gate.invalid.dropPurePunctuation, onChange: value => updateGate({ invalid: { dropPurePunctuation: value } }) }),
       gate.enabled && gate.invalid.enabled && createElement(ToggleRow, { label: '过滤语气词', checked: gate.invalid.dropFiller, onChange: value => updateGate({ invalid: { dropFiller: value } }) }),
       gate.enabled && gate.invalid.enabled && createElement(ToggleRow, { label: '暂存被过滤的消息', checked: gate.backlogInvalid, onChange: value => updateGate({ backlogInvalid: value }) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '管理员与附件审批'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '管理员与附件审批'),
       createElement(ToggleRow, { label: '合并转发仅处理文字', checked: gate.skipMergedAttachments, onChange: value => updateGate({ skipMergedAttachments: value }) }),
       createElement(TextRow, { label: '管理员 OpenID', value: gate.files.adminOpenids.join('\n'), multiline: true,
         help: '每行一个。管理员发的文件直接放行，其他成员的文件可等待管理员批准。',
         onChange: value => updateGate({ files: { adminOpenids: value.split('\n') } }) }),
       createElement(SettingRow, { label: '管理员辨认提示词', htmlFor: `${formId}-admin-prompt` },
-        createElement('textarea', { id: `${formId}-admin-prompt`, className: 'imqb-cfg-textarea', readOnly: true, rows: 4, value: adminPrompt }),
+        createElement('textarea', { id: `${formId}-admin-prompt`, className: configClass('imqb-cfg-textarea'), readOnly: true, rows: 4, value: adminPrompt }),
         createElement(Button, { variant: 'ghost', size: 'sm', type: 'button', onClick: () => { void navigator.clipboard?.writeText(adminPrompt); } }, '复制提示词')),
       createElement(ToggleRow, { label: '非管理员附件需管理员同意', checked: gate.files.requireAdminApproval,
         onChange: value => updateGate({ files: { requireAdminApproval: value } }) }),
@@ -854,13 +841,13 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       patch('personas', personas.map(persona => persona.id === selectedPersona.id ? { ...persona, ...update } : persona));
     };
     tabContent.push(
-      createElement('div', { className: 'imqb-cfg-group-title' }, '人设库'),
-      createElement('p', { className: 'imqb-cfg-hint' }, '人设是可复用的提示词来源。创建后可在私聊和群聊设置中分别选择；修改内容会应用到现有会话。'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '人设库'),
+      createElement('p', { className: configClass('imqb-cfg-hint') }, '人设是可复用的提示词来源。创建后可在私聊和群聊设置中分别选择；修改内容会应用到现有会话。'),
       createElement(SettingRow, { label: '管理人设', help: '最多创建 50 个人设条目。人设名称不能重复。' },
-        createElement('div', { className: 'imqb-cfg-persona-manager' },
+        createElement('div', { className: configClass('imqb-cfg-persona-manager') },
           selectMenuElement({ label: '当前编辑的人设', value: selectedPersona?.id ?? '', open: openSelectMenu === '当前编辑的人设', onToggle: () => setOpenSelectMenu(openSelectMenu === '当前编辑的人设' ? null : '当前编辑的人设'), onClose: () => setOpenSelectMenu(null),
             options: personas.length === 0 ? [{ value: '', label: '暂无人设', disabled: true }] : personas.map(persona => ({ value: persona.id, label: persona.name })),
-            className: 'imqb-cfg-persona-manager-select', onChange: setSelectedPersonaId }),
+            className: configClass('imqb-cfg-persona-manager-select'), onChange: setSelectedPersonaId }),
           createElement(Button, { variant: 'outline', size: 'sm', type: 'button', disabled: busy || personas.length >= 50,
             onClick: () => {
               let suffix = personas.length + 1;
@@ -869,7 +856,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
               patch('personas', [...personas, persona]);
               setSelectedPersonaId(persona.id);
             } }, '新建人设'),
-          selectedPersona === undefined ? createElement('p', { className: 'imqb-cfg-hint' }, '还没有人设。新建一个后即可编辑。') : null,
+          selectedPersona === undefined ? createElement('p', { className: configClass('imqb-cfg-hint') }, '还没有人设。新建一个后即可编辑。') : null,
           selectedPersona === undefined ? null : createElement(Button, { variant: 'ghost', size: 'sm', type: 'button', disabled: busy,
             onClick: () => {
               const nextPersonas = personas.filter(persona => persona.id !== selectedPersona.id);
@@ -881,52 +868,52 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
         ),
       ),
       invalidPersonaNames
-        ? createElement('p', { className: 'imqb-cfg-root-error', role: 'alert' }, '人设名称不能为空且不能重复。') : null,
+        ? createElement('p', { className: configClass('imqb-cfg-root-error'), role: 'alert' }, '人设名称不能为空且不能重复。') : null,
       selectedPersona === undefined ? null : createElement(TextRow, { label: '人设名称', value: selectedPersona.name, maxLength: 80,
         onChange: value => updateSelectedPersona({ name: value }) }),
-      selectedPersona === undefined ? null : createElement(TextRow, { label: '人设内容', value: selectedPersona.content, multiline: true, maxLength: 20_000,
+      selectedPersona === undefined ? null : createElement(TextRow, { label: '人设内容', value: selectedPersona.content, multiline: true, maxLength: 20_000, last: true,
         help: 'Markdown 格式，最多 20,000 个字符。', onChange: value => updateSelectedPersona({ content: value }) }),
     );
   }
 
   if (activeTab === 'relationship') {
     tabContent.push(
-      createElement('div', { className: 'imqb-cfg-group-title' }, '个人关系资料'),
-      createElement('p', { className: 'imqb-cfg-hint' }, '仅支持 QQ 私聊。在私聊中使用 /bot-profile 查看、添加或清除自己的资料和互动状态。每个人只能管理自己的记录。'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '个人关系资料'),
+      createElement('p', { className: configClass('imqb-cfg-hint') }, '仅支持 QQ 私聊。在私聊中使用 /bot-profile 查看、添加或清除自己的资料和互动状态。每个人只能管理自己的记录。'),
       createElement(SettingRow, { label: '个人资料命令', help: '所有资料按当前私聊用户身份隔离保存。' },
-        createElement('div', { className: 'imqb-cfg-command-list' },
+        createElement('div', { className: configClass('imqb-cfg-command-list') },
           createElement('code', null, '/bot-profile'),
           createElement('code', null, '/bot-profile set 名称=内容'),
           createElement('code', null, '/bot-profile status 状态'),
           createElement('code', null, '/bot-profile clear'),
         ),
       ),
-      createElement('p', { className: 'imqb-cfg-hint' }, '群聊消息不会通过 /bot-profile 管理个人资料；群聊公共记忆由「群聊」设置中的群记忆功能处理。'),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '关系提案与表达风格'),
-      createElement('p', { className: 'imqb-cfg-hint' }, '仅限私聊。主动开启后，机器人才能提出关系资料或表达风格候选；候选需要你审核接受，才会写入并用于之后的私聊回复。'),
+      createElement('p', { className: configClass('imqb-cfg-hint') }, '群聊消息不会通过 /bot-profile 管理个人资料；群聊公共记忆由「群聊」设置中的群记忆功能处理。'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '关系提案与表达风格'),
+      createElement('p', { className: configClass('imqb-cfg-hint') }, '仅限私聊。主动开启后，机器人才能提出关系资料或表达风格候选；候选需要你审核接受，才会写入并用于之后的私聊回复。'),
       createElement(SettingRow, { label: '关系提案命令', help: '查看候选后可接受、拒绝、修订或撤销已接受的变更。' },
-        createElement('div', { className: 'imqb-cfg-command-list' },
+        createElement('div', { className: configClass('imqb-cfg-command-list') },
           createElement('code', null, '/bot-profile proposals on'),
           createElement('code', null, '/bot-profile proposals list'),
           createElement('code', null, '/bot-profile proposals accept ID'),
         ),
       ),
-      createElement('p', { className: 'imqb-cfg-hint' }, '提案列表会给出 ID 和操作用法，也可使用 reject ID 拒绝、revise ID=内容 修订；已接受的变更可使用 revoke ID 撤销。proposals off 会暂停提案。'),
+      createElement('p', { className: configClass('imqb-cfg-hint') }, '提案列表会给出 ID 和操作用法，也可使用 reject ID 拒绝、revise ID=内容 修订；已接受的变更可使用 revoke ID 撤销。proposals off 会暂停提案。'),
       createElement(SettingRow, { label: '表达风格学习', help: '只记录有限的回复形式偏好，例如简洁、正式或使用列表。关闭会暂停新提案，/bot-profile style clear 会清除已接受的风格。' },
-        createElement('div', { className: 'imqb-cfg-command-list' },
+        createElement('div', { className: configClass('imqb-cfg-command-list') },
           createElement('code', null, '/bot-profile style on'),
           createElement('code', null, '/bot-profile style list'),
           createElement('code', null, '/bot-profile style clear'),
         ),
       ),
-      createElement('p', { className: 'imqb-cfg-hint' }, '已通过私聊接入校验的用户可以使用 /bot-profile 管理自己的记录。其他斜杠命令仍受命令白名单设置控制。'),
+      createElement('p', { className: configClass('imqb-cfg-hint') }, '已通过私聊接入校验的用户可以使用 /bot-profile 管理自己的记录。其他斜杠命令仍受命令白名单设置控制。'),
     );
   }
 
   if (activeTab === 'voice') {
     tabContent.push(
       createElement(ToggleRow, { label: '启用语音工具', checked: voice.enabled, onChange: value => updateVoice({ enabled: value }) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '语音合成 TTS'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '语音合成 TTS'),
       createElement(SelectRow<string>, { label: '合成供应商', value: voice.ttsProvider ?? 'custom', open: openSelectMenu === '合成供应商', onToggle: () => setOpenSelectMenu(openSelectMenu === '合成供应商' ? null : '合成供应商'), onClose: () => setOpenSelectMenu(null), options: voiceProviderOptions(voice.ttsProvider ?? 'custom'),
         onChange: value => {
           if (value !== 'custom' && !isBuiltinVoiceProvider(value)) return;
@@ -939,7 +926,7 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
       createElement(TextRow, { label: voice.ttsProtocol === 'volcengine' ? 'TTS 资源 ID' : '模型', value: voice.ttsModel, onChange: value => updateVoice({ ttsModel: value }) }),
       createElement(TextRow, { label: '音色', placeholder: voice.ttsProtocol === 'fish-audio' ? '可选，Fish Audio 的 reference_id' : undefined, value: voice.ttsVoice, onChange: value => updateVoice({ ttsVoice: value }) }),
       createElement(TextRow, { label: '音频格式', value: voice.ttsFormat, onChange: value => updateVoice({ ttsFormat: value }) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '语音转写 ASR'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '语音转写 ASR'),
       createElement(SelectRow<string>, { label: '识别供应商', value: voice.asrProvider ?? 'custom', open: openSelectMenu === '识别供应商', onToggle: () => setOpenSelectMenu(openSelectMenu === '识别供应商' ? null : '识别供应商'), onClose: () => setOpenSelectMenu(null), options: voiceProviderOptions(voice.asrProvider ?? 'custom'),
         onChange: value => {
           if (value !== 'custom' && !isBuiltinVoiceProvider(value)) return;
@@ -968,9 +955,9 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
         { value: 'auto', label: '自动尝试' }, { value: 'images', label: 'Images API' }, { value: 'chat', label: 'Chat Completions' },
       ], onChange: value => updateDrawing({ protocol: value }) }),
       createElement(NumberRow, { label: '请求超时', value: Math.round(drawing.timeoutMs / 1000), minimum: 3, maximum: 600, suffix: '秒', onChange: value => updateDrawing({ timeoutMs: value * 1000 }) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '表情包'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '表情包'),
       createElement(ToggleRow, { label: '启用表情包', checked: meme.enabled, onChange: value => patch('meme', { enabled: value }) }),
-      createElement('div', { className: 'imqb-cfg-group-title' }, '角色提示词'),
+      createElement('div', { className: configClass('imqb-cfg-group-title') }, '角色提示词'),
       createElement(TextRow, { label: '角色外观设定', value: drawing.characterPrompt, multiline: true,
         onChange: value => updateDrawing({ characterPrompt: value }) }),
       createElement(TextRow, { label: '自动触发角色设定的关键词', value: drawing.characterKeywords.join('\n'), multiline: true,
@@ -979,14 +966,14 @@ export function ConfigPanel({ bindPhase, appId, bindingPanel }: ConfigPanelProps
     );
   }
 
-  return layout(createElement('form', { id: formId, className: 'imqb-cfg-form', onSubmit: submit, 'aria-busy': busy },
+  return layout(createElement('form', { id: formId, className: configClass('imqb-cfg-form'), onSubmit: submit, 'aria-busy': busy },
     loadFeedback,
-    createElement('fieldset', { className: 'imqb-cfg-fields', disabled: busy },
+    createElement('fieldset', { className: configClass('imqb-cfg-fields'), disabled: busy },
       ...tabContent,
     )),
-    createElement('div', { className: 'imqb-cfg-footer' },
-      createElement('p', { className: `imqb-cfg-note${result === null ? '' : result.kind === 'failed' ? ' imqb-cfg-note--error' : ' imqb-cfg-note--ok'}`, role: result?.kind === 'failed' ? 'alert' : 'status', 'aria-live': 'polite' }, message),
-      createElement('div', { className: 'imqb-cfg-footer-actions' },
+    createElement('div', { className: configClass('imqb-cfg-footer') },
+      createElement('p', { className: configClass('imqb-cfg-note', result?.kind === 'failed' && 'imqb-cfg-note--error', result !== null && result.kind !== 'failed' && 'imqb-cfg-note--ok'), role: result?.kind === 'failed' ? 'alert' : 'status', 'aria-live': 'polite' }, message),
+      createElement('div', { className: configClass('imqb-cfg-footer-actions') },
         pendingConfirmation.current !== null || result?.kind === 'failed' ? createElement(Button, {
           variant: 'ghost', size: 'sm', disabled: busy || loading, onClick: retry,
         }, loading ? '刷新中…' : '刷新配置') : null,

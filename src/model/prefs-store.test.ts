@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrefsStore } from './prefs-store.ts';
@@ -136,5 +136,45 @@ describe('PrefsStore.findSessionKey 反向索引', () => {
     store().setSessionId('k', 'session-1');
 
     expect(store().findSessionKey('session-1')).toBe('k');
+  });
+});
+
+describe('PrefsStore model overrides', () => {
+  it('loads legacy routes without reasoningEffort and preserves the optional effort', () => {
+    writeFileSync(path, JSON.stringify({
+      overrides: {
+        legacy: { provider: 'p', model: 'old' },
+        current: { provider: 'q', model: 'new', reasoningEffort: 'high' },
+      },
+      sessionIds: {}, presets: {},
+    }), 'utf8');
+
+    const loaded = store();
+    expect(loaded.getOverride('legacy')).toEqual({ provider: 'p', model: 'old' });
+    expect(loaded.getOverride('current')).toEqual({ provider: 'q', model: 'new', reasoningEffort: 'high' });
+  });
+
+  it('returns false and rolls back the override when atomic persistence fails', () => {
+    const onError = vi.fn();
+    const blockedPath = join(dir, 'missing', 'model-prefs.json');
+    writeFileSync(join(dir, 'missing'), 'file blocks directory creation', 'utf8');
+    const prefs = new PrefsStore(undefined, { path: blockedPath, onError });
+
+    expect(prefs.setOverride('peer', { provider: 'p', model: 'm' })).toBe(false);
+    expect(prefs.getOverride('peer')).toBeUndefined();
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining('writePrefs failed'));
+  });
+
+  it('keeps the override when clearing it cannot be persisted', () => {
+    const nested = join(dir, 'prefs');
+    mkdirSync(nested);
+    const blockedPath = join(nested, 'model-prefs.json');
+    const prefs = new PrefsStore(undefined, { path: blockedPath });
+    prefs.setOverride('peer', { provider: 'p', model: 'm' });
+    rmSync(nested, { recursive: true, force: true });
+    writeFileSync(nested, 'file blocks directory creation', 'utf8');
+
+    expect(prefs.clearOverride('peer')).toBe(false);
+    expect(prefs.getOverride('peer')).toEqual({ provider: 'p', model: 'm' });
   });
 });

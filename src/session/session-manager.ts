@@ -26,7 +26,7 @@ import { resolveAgentCwd } from '../shared/dirs.ts';
 import type { ChatScope, Logger, ReplyTarget } from '../types.ts';
 import type { ImQQBotConfig } from '../config.ts';
 import { ModelResolver } from '../model/model-resolver.ts';
-import type { ModelRoute, ModelEntry } from '../model/types.ts';
+import type { ModelRoute, ModelEntry, ReasoningEffortInfo } from '../model/types.ts';
 import { IdleEvictor } from './idle-evictor.ts';
 import type { QuestionChannel } from '../features/question-channel.ts';
 import type { ApprovalChannel } from '../features/approval-channel.ts';
@@ -45,6 +45,8 @@ import type {
   CompactionServiceLike,
   CompactOutcome,
   UnarchiveOutcome,
+  ModelSelectionLike,
+  ModelSwitchOutcome,
 } from './types.ts';
 import { SessionArchivedError, SessionBusyError, classifySessionError, isSessionOwnedError } from './errors.ts';
 
@@ -261,6 +263,36 @@ export class SessionManager {
     return this.modelResolver.getEffectiveRoute(this.sessionKey(scope, peerId), scope);
   }
 
+  private modelLabel(route: ModelRoute): string {
+    return `${route.provider}/${route.model}${route.reasoningEffort === undefined ? '' : ` (${route.reasoningEffort})`}`;
+  }
+
+  private withInheritedEffort(override: ModelRoute, current: ModelSelectionLike | undefined): ModelRoute {
+    if (override.reasoningEffort !== undefined || current === undefined
+      || current.provider !== override.provider || current.model !== override.model
+      || current.reasoningEffort === undefined) return override;
+    return { ...override, reasoningEffort: current.reasoningEffort };
+  }
+
+  private recordModelOverride(agent: DshAgent, key: string): boolean {
+    const override = this.modelResolver.getOverride(key);
+    if (override === undefined) return false;
+    return this.recordModelSelection(agent, override);
+  }
+
+  private recordModelSelection(agent: DshAgent, route: ModelRoute): boolean {
+    const model = agent.model;
+    if (model?.select === undefined) return false;
+    try {
+      model.select(this.withInheritedEffort(route, model.current?.()));
+      this.logger.info('model selection recorded in session: ' + this.modelLabel(route));
+      return true;
+    } catch (err) {
+      this.logger.warn('failed to record model selection: ' + errorText(err));
+      return false;
+    }
+  }
+
   /**
    * 获取指定 peer 的生效 preset（per-peer 覆盖 > config.preset）
    */
@@ -293,19 +325,35 @@ export class SessionManager {
   /**
    * 切换模型（fork + 重建会话，保留历史）
    */
-  async setModelOverride(scope: ChatScope, peerId: string, route: ModelRoute): Promise<void> {
+  async setModelOverride(scope: ChatScope, peerId: string, route: ModelRoute): Promise<ModelSwitchOutcome> {
     const key = this.sessionKey(scope, peerId);
-
-    this.modelResolver.setOverride(key, route);
-
     const record = this.sessions.get(key);
-    if (!record) {
-      this.logger.info(`model pref saved (no active session): key=${key} → ${route.provider}/${route.model}`);
-      return;
+    const previousSelection = record?.agent.model?.current?.() ?? this.modelResolver.getEffectiveRoute(key, scope);
+    const selection = this.withInheritedEffort(route, previousSelection);
+    if (!this.modelResolver.setOverride(key, selection)) {
+      this.logger.warn(`failed to persist model preference: key=${key} → ${this.modelLabel(selection)}`);
+      return { kind: 'persistence-failed' };
     }
 
-    await this.rebuildSession(record, { route });
-    this.logger.info(`model switched via fork: key=${key} → ${route.provider}/${route.model}`);
+    if (!record) {
+      this.logger.info(`model pref saved (no active session): key=${key} → ${this.modelLabel(selection)}`);
+      return { kind: 'deferred' };
+    }
+
+    const model = record.agent.model;
+    if (model?.select !== undefined) {
+      try {
+        model.select(selection);
+        this.logger.info('model switched in place: ' + key + ' → ' + this.modelLabel(selection));
+        return { kind: 'in-place' };
+      } catch (err) {
+        this.logger.warn('in-place model switch failed, falling back to fork: ' + key + ': ' + errorText(err));
+      }
+    }
+
+    const outcome = await this.rebuildSession(record, { route: selection });
+    this.logger.info(`model switch fell back: key=${key} → ${this.modelLabel(selection)} (${outcome})`);
+    return { kind: outcome };
   }
 
   /**
@@ -362,7 +410,7 @@ export class SessionManager {
   private async rebuildSession(
     record: SessionRecord,
     options: { route?: ModelRoute },
-  ): Promise<void> {
+  ): Promise<'fork' | 'unrecorded' | 'reset'> {
     const key = record.sessionKey;
 
     // 对齐宿主官方 fork（commands.fork）：buildForkSeed 产物原样作 seed，
@@ -375,7 +423,7 @@ export class SessionManager {
       this.releasePrompt(record.agent);
       record.agent.cancel({ kind: 'user' });
       await this.releaseHandle(key, record.handle);
-      return;
+      return 'reset';
     }
 
     const seed = await this.host.buildForkSeed(events, boundary);
@@ -385,7 +433,7 @@ export class SessionManager {
       this.releasePrompt(record.agent);
       record.agent.cancel({ kind: 'user' });
       await this.releaseHandle(key, record.handle);
-      return;
+      return 'reset';
     }
 
     const childId = SessionId(mintSessionId());
@@ -414,6 +462,9 @@ export class SessionManager {
     const oldAgent = record.agent;
     record.sessionId = childId;
     this.attachPrompt(created.agent, record.scope, record.peerId, record.senderId);
+    const modelRecorded = options.route === undefined
+      ? this.recordModelOverride(created.agent, key)
+      : this.recordModelSelection(created.agent, options.route);
     record.agent = created.agent;
     record.handle = created;
     record.agentPreset = composed.agentPreset;
@@ -422,18 +473,44 @@ export class SessionManager {
     this.releasePrompt(oldAgent);
     void oldHandle.dispose().catch(() => {});
     this.logger.info(`session rebuilt via fork: key=${key} preset=${composed.agentPreset ?? 'none'} sessionId=${childId}`);
+    return modelRecorded ? 'fork' : 'unrecorded';
   }
 
-  async clearModelOverride(scope: ChatScope, peerId: string): Promise<void> {
+  async clearModelOverride(scope: ChatScope, peerId: string): Promise<'cleared' | 'persistence-failed'> {
     const key = this.sessionKey(scope, peerId);
-    if (!this.modelResolver.hasOverride(key)) return;
-    this.modelResolver.clearOverride(key);
+    if (!this.modelResolver.hasOverride(key)) return 'cleared';
+    if (!this.modelResolver.clearOverride(key)) {
+      this.logger.warn(`failed to clear model preference: key=${key}`);
+      return 'persistence-failed';
+    }
     const record = this.sessions.get(key);
-    if (record) await this.rebuildSession(record, {});
+    if (!record) return 'cleared';
+
+    const route = this.modelResolver.getEffectiveRoute(key, scope);
+    if (route !== undefined && record.agent.model?.select !== undefined) {
+      try {
+        record.agent.model.select(route);
+        this.logger.info('model override cleared in place: key=' + key + ' → ' + this.modelLabel(route));
+        return 'cleared';
+      } catch (err) {
+        this.logger.warn('in-place model reset failed, falling back to fork: key=' + key + ': ' + errorText(err));
+      }
+    }
+
+    await this.rebuildSession(record, route === undefined ? {} : { route });
+    return 'cleared';
   }
 
   async listAvailableModels(): Promise<ModelEntry[]> {
-    return this.modelResolver.listModels();
+    return (await this.modelResolver.listModelCatalog()).models;
+  }
+
+  listModelCatalog(): Promise<import('../model/model-resolver.ts').ModelCatalogSnapshot> {
+    return this.modelResolver.listModelCatalog();
+  }
+
+  listReasoningEfforts(route: ModelRoute): Promise<ReasoningEffortInfo | undefined> {
+    return this.modelResolver.listReasoningEfforts(route);
   }
 
   listProviders(): string[] {
@@ -726,6 +803,7 @@ export class SessionManager {
         agentPreset = this.getEffectivePresetByKey(key);
       }
       agent = live;
+      this.recordModelOverride(agent, key);
       if (!opensExistingOnly) this.persistSessionId(key, sessionId);
       this.logger.info(`reusing live agent: key=${key}`);
     } else {
@@ -791,6 +869,7 @@ export class SessionManager {
     };
 
     this.attachPrompt(agent, scope, peerId, senderId);
+    this.recordModelOverride(agent, key);
     if (displayName) await setQQSessionTitle(agent, displayName, this.logger);
     this.sessions.set(key, record);
 

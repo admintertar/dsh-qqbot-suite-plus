@@ -10,6 +10,7 @@ import { extraRootError, type HostPathStyle } from '../shared/extra-roots.ts';
 import { createConfigRpcHandler, type ConfigRpcOptions } from './config-routes.ts';
 import { readProfileAccess, persistCredentialsToProfile, updateProfileConfig, accessRevision } from '../setup/persist.ts';
 import { CONFIG_METHODS, RPC_ERROR_CODES } from '../shared/rpc-protocol.ts';
+import { MAX_SESSION_IDLE_TIMEOUT_MS } from '../shared/session-idle-timeout.ts';
 import type { RpcResult } from '../rpc-carrier.ts';
 
 /** persist 依赖 getProfileDir：用可控 mock 替换（其余导出保留） */
@@ -71,6 +72,17 @@ describe('config rpc handler', () => {
     const result = await call(CONFIG_METHODS.configGet);
     expect(result).toMatchObject({ ok: true, value: { config: { appId: '102120114', requireMention: true, cwd: '/tmp/w', accessRevision: expect.any(String) } } });
     expect(JSON.stringify(result)).not.toMatch(/SECRET|retired\.example/);
+  });
+
+  it('bounds idle session eviction settings to one year', async () => {
+    const { call } = createHarness({
+      currentConfig: () => ({ appId: 'bot-a', sessionIdleTimeout: 0 }),
+      onUpdateConfig: () => true,
+    });
+    expect(await call(CONFIG_METHODS.configSet, { sessionIdleTimeout: MAX_SESSION_IDLE_TIMEOUT_MS }))
+      .toMatchObject({ ok: true });
+    expect(await call(CONFIG_METHODS.configSet, { sessionIdleTimeout: MAX_SESSION_IDLE_TIMEOUT_MS + 60_000 }))
+      .toMatchObject({ ok: false, error: { code: 'config/invalid' } });
   });
 
   it('config.get returns an empty persona library and selectors by default', async () => {

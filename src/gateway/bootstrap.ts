@@ -19,7 +19,7 @@ import type { ToolsRegistryLike } from '../transport/tool-presenter.ts';
 import type { PrivateGreetingSender, QQBotSender } from '../transport/outbound-buffer.ts';
 import { QuestionChannel } from '../features/question-channel.ts';
 import { ApprovalChannel, type ApprovalChannelContext } from '../features/approval-channel.ts';
-import { decodeButtonData } from '../features/button-utils.ts';
+import { handleInteractionEvent, isReplyableInteraction } from './interaction-router.ts';
 import { buildUserAgent } from '../shared/index.ts';
 import type { ImQQBotConfig } from '../config.ts';
 import type { ChatScope, Logger } from '../types.ts';
@@ -64,21 +64,6 @@ function installMemeToolGate(ctx: Context, manager: SessionManager, enabled: boo
   });
 }
 
-/**
- * interaction 统一分发器：按 button_data 的顶层 `t` 判别字段，路由到对应
- * channel（question / approval）。QQ 只有一个 interaction 入口，集中路由
- * 避免多通道各自 try 导致误判。
- */
-function dispatchInteraction(event: InteractionEvent, manager: SessionManager): boolean {
-  const raw = event.data?.resolved?.button_data;
-  if (!raw) return false;
-  const button = decodeButtonData(raw);
-  if (!button) return false;
-  if (button.t === 'question') return manager.questionChannel?.handleInteraction(event) ?? false;
-  if (button.t === 'approval') return manager.approvalChannel?.handleInteraction(event) ?? false;
-  return false;
-}
-
 export async function bootstrapGateway(
   ctx: Context,
   agents: DshAgentRegistry,
@@ -89,7 +74,6 @@ export async function bootstrapGateway(
 ): Promise<void> {
   const manager = new SessionManager(ctx, agents, config, logger);
   ctx.provide('qqbot-session-manager', manager);
-  installMemeToolGate(ctx, manager, config.meme.enabled);
 
   manager.accountAccess = new AccountAccessService(config, logger);
   // 配置端点：配置读写 + 配置页候选数据（命令清单、模型/预设）
@@ -129,7 +113,7 @@ export async function bootstrapGateway(
   const disposeMiddlewares = setupMiddlewares(bot, config, manager, logger, {
     extractor: createModelMemoryExtractor(ctx, logger),
     route: groupId => {
-      const live = manager.getSessionRecord('group', groupId)?.agent.model?.current();
+      const live = manager.getSessionRecord('group', groupId)?.agent.model?.current?.();
       const route = live ?? manager.getEffectiveModel('group', groupId);
       if (!route) throw new Error('当前群聊模型未配置');
       return { provider: route.provider, model: route.model };
@@ -197,13 +181,12 @@ export async function bootstrapGateway(
   });
 
   // ── 出站：dsh session/event → QQ 消息 ──
-  // 获取 tools 服务（工具结果结构化展示），可选
+  // 工具服务可能晚于本插件就绪。提供一个稳定的转发器给 outbound，
+  // 让其在服务可用后也能读取工具的结构化结果呈现器。
   let toolsRegistry: ToolsRegistryLike | undefined;
-  try {
-    toolsRegistry = ctx.get('tools') as ToolsRegistryLike | undefined;
-  } catch {
-    toolsRegistry = undefined;
-  }
+  const toolsRegistryPresenter: ToolsRegistryLike = {
+    get: (name, scope) => toolsRegistry?.get(name, scope),
+  };
 
   // 发送适配器：将 QQBot 实例适配为 QQBotSender（openStream 参数形态不同）。
   // sendMarkdown 统一做被动回复限额管控：同一 msgId 超限/过期时降级主动推送。
@@ -276,7 +259,7 @@ export async function bootstrapGateway(
   const deliverablesDeliverer = new DeliverablesDeliverer(sender, mediaSender, config, logger);
 
   const outbound = createOutboundHandler(
-    manager, testSafeOutbound, config, logger, toolsRegistry, deliverablesDeliverer, turnTracker,
+    manager, testSafeOutbound, config, logger, toolsRegistryPresenter, deliverablesDeliverer, turnTracker,
   );
   // session/event 按会话作用域派发。根作用域监听不带 global 收不到
   // 桌面恢复出来的 agent，主动回合的 user/message 会直接丢。
@@ -309,11 +292,15 @@ export async function bootstrapGateway(
     // scope/targetId 推导对齐消息事件（inbound.ts）：按 scene 判定类型，群用 group_openid，私聊用 user_openid
     const scope: ChatScope = event.scene === 'group' ? 'group' : 'c2c';
     const targetId = scope === 'group' ? (event.group_openid ?? event.user_openid) : event.user_openid;
-    // 记录互动事件 id，作为后续被动回复候选（event_id）
-    cacheEventId(scope, targetId, event.id);
+    // 只有消息内联按钮与 C2C 菜单回调可作为被动回复候选；反馈、授权等
+    // interaction 不具有可用的消息 event_id。
+    if (isReplyableInteraction(event)) cacheEventId(scope, targetId, event.id);
 
-    const matched = dispatchInteraction(event, manager);
-    await bot.acknowledgeInteraction(event.id, matched ? 0 : 3).catch(() => {});
+    await handleInteractionEvent(event, {
+      ack: (id, code) => bot.acknowledgeInteraction(id, code),
+      logger,
+      target: manager,
+    });
   });
 
   bot.on('error', (err: unknown) => {
@@ -360,15 +347,23 @@ export async function bootstrapGateway(
     startMediaCleanup(ctx, config.media.ttlHours, logger);
   }
 
-  // ── 视觉工具注册（qqbot_describe_image，复用 dsh llm + attachments） ──
+  // ── 宿主工具注册：服务可能晚于本插件就绪，经 ctx.inject 等待服务生效 ──
+  // 视觉工具复用 DSH llm + attachments。配置补全不依赖这些服务，仍同步执行。
   ensureVisionInputModal(config.vision, logger);
-  registerDescribeImageTool(ctx, config.vision, logger);
+  void ctx.inject(['tools', 'llm', 'attachments'], (scoped: Context) => {
+    registerDescribeImageTool(scoped, config.vision, logger);
+  });
 
-  // ── 附件发送工具注册（qqbot_send_file，发送器见上方 mediaSender） ──
-  registerSendFileTool(ctx, mediaSender, manager, config, logger, turnTracker);
-  registerDrawingTool(ctx, config.drawing, logger, mediaTasks, mediaSender, mediaTargetForAgent);
-  registerVoiceTools(ctx, config.voice, config.sendFile, config.cwd, logger, mediaTasks, mediaSender, mediaTargetForAgent, notifyMediaTaskFailure);
-  registerRelationshipProposalTool(ctx, manager, logger);
+  // 其他工具与 send_meme gate 都只依赖 tools 服务，放在同一注入 fiber，
+  // 先安装 gate，再注册插件工具，确保顺序不受独立 fiber 调度影响。
+  void ctx.inject(['tools'], (scoped: Context) => {
+    toolsRegistry = scoped.get('tools') as ToolsRegistryLike | undefined;
+    installMemeToolGate(scoped, manager, config.meme.enabled);
+    registerSendFileTool(scoped, mediaSender, manager, config, logger, turnTracker);
+    registerDrawingTool(scoped, config.drawing, logger, mediaTasks, mediaSender, mediaTargetForAgent);
+    registerVoiceTools(scoped, config.voice, config.sendFile, config.cwd, logger, mediaTasks, mediaSender, mediaTargetForAgent, notifyMediaTaskFailure);
+    registerRelationshipProposalTool(scoped, manager, logger);
+  });
 
   // The restriction lives in the preset itself so desktop-initiated resumes inherit it too.
   try {

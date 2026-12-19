@@ -65,19 +65,30 @@ export class PrefsStore {
     return this.overrides.get(sessionKey);
   }
 
-  setOverride(sessionKey: string, route: ModelRoute): void {
+  setOverride(sessionKey: string, route: ModelRoute): boolean {
+    const previous = this.overrides.get(sessionKey);
+    const wasDeleted = this.deleted.overrides.has(sessionKey);
     this.overrides.set(sessionKey, route);
     this.deleted.overrides.delete(sessionKey);
-    this.write();
+    if (this.write()) return true;
+
+    if (previous === undefined) this.overrides.delete(sessionKey);
+    else this.overrides.set(sessionKey, previous);
+    if (wasDeleted) this.deleted.overrides.add(sessionKey);
+    return false;
   }
 
   clearOverride(sessionKey: string): boolean {
-    const deleted = this.overrides.delete(sessionKey);
-    if (deleted) {
-      this.deleted.overrides.add(sessionKey);
-      this.write();
-    }
-    return deleted;
+    const previous = this.overrides.get(sessionKey);
+    if (previous === undefined) return false;
+    const wasDeleted = this.deleted.overrides.has(sessionKey);
+    this.overrides.delete(sessionKey);
+    this.deleted.overrides.add(sessionKey);
+    if (this.write()) return true;
+
+    this.overrides.set(sessionKey, previous);
+    if (!wasDeleted) this.deleted.overrides.delete(sessionKey);
+    return false;
   }
 
   hasOverride(sessionKey: string): boolean {
@@ -155,7 +166,13 @@ export class PrefsStore {
       if (data.overrides && typeof data.overrides === 'object') {
         for (const [key, route] of Object.entries(data.overrides)) {
           if (route.provider && route.model) {
-            this.overrides.set(key, { provider: route.provider, model: route.model });
+            this.overrides.set(key, {
+              provider: route.provider,
+              model: route.model,
+              ...(typeof route.reasoningEffort === 'string' && route.reasoningEffort.length > 0
+                ? { reasoningEffort: route.reasoningEffort }
+                : {}),
+            });
           }
         }
       }
@@ -241,7 +258,7 @@ export class PrefsStore {
     };
   }
 
-  private write(): void {
+  private write(): boolean {
     try {
       mkdirSync(dirname(this.prefsPath), { recursive: true });
       const data = this.mergeDisk(this.readDiskState());
@@ -256,10 +273,12 @@ export class PrefsStore {
         try { unlinkSync(tmpPath); } catch { /* 临时文件可能不存在 */ }
         throw err;
       }
+      return true;
     } catch (err) {
       const msg = `writePrefs failed: ${err instanceof Error ? err.message : String(err)}`;
       this.onError?.(msg);
       this.debugLog?.(msg);
+      return false;
     }
   }
 }

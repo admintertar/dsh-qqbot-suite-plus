@@ -72,11 +72,12 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-function fakeAgent(id: string): DshAgent {
+function fakeAgent(id: string, modelSelect = vi.fn(), currentModel?: { provider: string; model: string; reasoningEffort?: string }): DshAgent {
   return {
     id,
     ctx: {} as Context,
     status: 'idle',
+    model: { current: vi.fn(() => currentModel), select: modelSelect },
     session: { id, snapshotEvents: () => [] },
     cancel: vi.fn(),
     followup: vi.fn(),
@@ -86,8 +87,8 @@ function fakeAgent(id: string): DshAgent {
   } as unknown as DshAgent;
 }
 
-function fakeHandle(id: string): DshAgentHandle {
-  return { agent: fakeAgent(id), dispose: vi.fn(async () => {}) };
+function fakeHandle(id: string, modelSelect = vi.fn(), currentModel?: { provider: string; model: string; reasoningEffort?: string }): DshAgentHandle {
+  return { agent: fakeAgent(id, modelSelect, currentModel), dispose: vi.fn(async () => {}) };
 }
 
 type ResumeImpl = (options: { resumeSessionId: string }) => Promise<DshAgentHandle>;
@@ -974,5 +975,73 @@ describe('getOrCreate — 写句柄占用（SessionAlreadyOwnedError）', () => 
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('model preference selection', () => {
+  it('switches the current agent in place and retains the current effort for the same model', async () => {
+    const select = vi.fn();
+    const handle = fakeHandle('session-model', select, { provider: 'p', model: 'm', reasoningEffort: 'high' });
+    const { registry } = createRegistry(async () => handle);
+    const manager = createManager(registry);
+    new PrefsStore().setSessionId(KEY, 'session-model');
+    const record = await manager.getOrCreate('c2c', PEER, PEER, REPLY);
+    const sessionId = record.sessionId;
+
+    const outcome = await manager.setModelOverride('c2c', PEER, { provider: 'p', model: 'm' });
+
+    expect(outcome).toEqual({ kind: 'in-place' });
+    expect(record.sessionId).toBe(sessionId);
+    expect(select).toHaveBeenLastCalledWith({ provider: 'p', model: 'm', reasoningEffort: 'high' });
+    expect(registry.create).not.toHaveBeenCalled();
+    expect(new PrefsStore().getOverride(KEY)).toEqual({ provider: 'p', model: 'm', reasoningEffort: 'high' });
+  });
+
+  it('retains the saved effort when selecting the same model without an active session', async () => {
+    const prefs = new PrefsStore();
+    prefs.setOverride(KEY, { provider: 'p', model: 'm', reasoningEffort: 'high' });
+    const { registry } = createRegistry(async () => { throw new Error('no session should be opened'); });
+    const manager = createManager(registry);
+
+    const outcome = await manager.setModelOverride('c2c', PEER, { provider: 'p', model: 'm' });
+
+    expect(outcome).toEqual({ kind: 'deferred' });
+    expect(new PrefsStore().getOverride(KEY)).toEqual({ provider: 'p', model: 'm', reasoningEffort: 'high' });
+    expect(registry.resume).not.toHaveBeenCalled();
+  });
+
+  it('falls back to reset when in-place selection fails without inheriting another route effort', async () => {
+    const select = vi.fn(() => { throw new Error('unsupported'); });
+    const handle = fakeHandle('session-model', select, { provider: 'p', model: 'm', reasoningEffort: 'high' });
+    const { registry } = createRegistry(async () => handle);
+    const manager = createManager(registry);
+    new PrefsStore().setSessionId(KEY, 'session-model');
+    const record = await manager.getOrCreate('c2c', PEER, PEER, REPLY);
+    const sessionId = record.sessionId;
+
+    const outcome = await manager.setModelOverride('c2c', PEER, { provider: 'q', model: 'n' });
+
+    expect(outcome).toEqual({ kind: 'reset' });
+    expect(record.sessionId).toBe(sessionId);
+    expect(record.agent.cancel).toHaveBeenCalledWith({ kind: 'user' });
+  });
+
+  it('applies a saved override when resuming and when reusing an unowned live agent', async () => {
+    new PrefsStore().setOverride(KEY, { provider: 'override', model: 'choice' });
+    new PrefsStore().setSessionId(KEY, 'session-model');
+    const resumedSelect = vi.fn();
+    const resumedHandle = fakeHandle('session-model', resumedSelect);
+    const { registry } = createRegistry(async () => resumedHandle);
+    const manager = createManager(registry);
+
+    await manager.getOrCreate('c2c', PEER, PEER, REPLY);
+    expect(resumedSelect).toHaveBeenCalledWith({ provider: 'override', model: 'choice' });
+    await manager.disposeAll();
+
+    const liveSelect = vi.fn();
+    const liveManager = createManager(registry);
+    registry.get.mockReturnValue(fakeAgent('session-model', liveSelect));
+    await liveManager.getOrCreate('c2c', PEER, PEER, REPLY);
+    expect(liveSelect).toHaveBeenCalledWith({ provider: 'override', model: 'choice' });
   });
 });

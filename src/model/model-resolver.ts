@@ -16,7 +16,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ImQQBotConfig } from '../config.ts';
 import type { Logger } from '../types.ts';
-import type { ModelRoute, ModelEntry } from './types.ts';
+import type { ModelRoute, ModelEntry, ReasoningEffortInfo } from './types.ts';
 import { PrefsStore } from './prefs-store.ts';
 import { SettingsReader } from './settings-reader.ts';
 
@@ -24,6 +24,14 @@ import { SettingsReader } from './settings-reader.ts';
 interface LlmServiceLike {
   listProviders(): Array<{ id: string; name: string }> | string[];
   listModels(providerId: string): Promise<readonly { id: string; name?: string }[]>;
+  resolveModelInfo?(providerId: string, modelId: string): Promise<{
+    reasoning?: { efforts: readonly { id: string; name: string }[]; defaultEffort?: string };
+  }>;
+}
+
+export interface ModelCatalogSnapshot {
+  models: ModelEntry[];
+  complete: boolean;
 }
 
 export class ModelResolver {
@@ -54,7 +62,9 @@ export class ModelResolver {
    * 优先级：per-peer 偏好 > 范围模型 > 基本设置模型 > settings.yaml > 宿主服务
    */
   getEffectiveRoute(sessionKey: string, scope: 'c2c' | 'group'): ModelRoute {
-    return this.prefs.getOverride(sessionKey) ?? this.resolveRange(scope) ?? this.resolveDefault();
+    const override = this.prefs.getOverride(sessionKey);
+    const route = this.resolveRange(scope) ?? this.resolveDefault();
+    return override ? this.withInheritedEffort(override, route) : route;
   }
 
   /**
@@ -74,15 +84,15 @@ export class ModelResolver {
   /**
    * 设置 per-peer 模型偏好并持久化到隔离文件
    */
-  setOverride(sessionKey: string, route: ModelRoute): void {
-    this.prefs.setOverride(sessionKey, route);
+  setOverride(sessionKey: string, route: ModelRoute): boolean {
+    return this.prefs.setOverride(sessionKey, route);
   }
 
   /**
    * 清除 per-peer 模型偏好并持久化
    */
-  clearOverride(sessionKey: string): void {
-    this.prefs.clearOverride(sessionKey);
+  clearOverride(sessionKey: string): boolean {
+    return this.prefs.clearOverride(sessionKey);
   }
 
   /**
@@ -90,6 +100,17 @@ export class ModelResolver {
    */
   hasOverride(sessionKey: string): boolean {
     return this.prefs.hasOverride(sessionKey);
+  }
+
+  getOverride(sessionKey: string): ModelRoute | undefined {
+    return this.prefs.getOverride(sessionKey);
+  }
+
+  private withInheritedEffort(override: ModelRoute, fallback: ModelRoute): ModelRoute {
+    if (override.reasoningEffort !== undefined
+      || override.provider !== fallback.provider || override.model !== fallback.model
+      || fallback.reasoningEffort === undefined) return override;
+    return { ...override, reasoningEffort: fallback.reasoningEffort };
   }
 
   /**
@@ -166,35 +187,67 @@ export class ModelResolver {
    * 优先走 ctx.llm 服务动态发现，服务不可用或失败时回退 settings.yaml 静态配置。
    */
   async listModels(): Promise<ModelEntry[]> {
+    return (await this.listModelCatalog()).models;
+  }
+
+  async listModelCatalog(): Promise<ModelCatalogSnapshot> {
     const llm = this.getLlmService();
-    if (!llm) return this.settings.readModels();
+    if (!llm) return { models: this.settings.readModels(), complete: false };
 
     try {
       const providers = llm.listProviders();
       const entries: ModelEntry[] = [];
+      let complete = providers.length > 0;
       for (const provider of providers) {
         const providerId = typeof provider === 'string' ? provider : provider.id;
         try {
           const models = await llm.listModels(providerId);
           for (const model of models) {
-            entries.push({ provider: providerId, id: model.id, name: model.name });
+            entries.push({
+              provider: providerId,
+              ...(typeof provider === 'string' ? {} : { providerName: provider.name }),
+              id: model.id,
+              name: model.name,
+            });
           }
         } catch (err) {
+          complete = false;
           // 单个 provider 失败，跳过
           this.logger?.debug(
             `ModelResolver: provider ${providerId} 模型列表获取失败: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       }
-      if (entries.length > 0) return entries;
+      if (entries.length > 0) return { models: entries, complete };
     } catch (err) {
       this.logger?.warn(
         `ModelResolver: 动态发现模型失败，回退 settings.yaml: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
 
-    return this.settings.readModels();
+    return { models: this.settings.readModels(), complete: false };
   }
+
+  /** Query reasoning capabilities for the exact route. Undefined means unavailable or unknown. */
+  async listReasoningEfforts(route: ModelRoute): Promise<ReasoningEffortInfo | undefined> {
+    const llm = this.getLlmService();
+    if (typeof llm?.resolveModelInfo !== 'function') return undefined;
+    try {
+      const reasoning = (await llm.resolveModelInfo(route.provider, route.model))?.reasoning;
+      return reasoning === undefined
+        ? { efforts: [] }
+        : {
+            efforts: reasoning.efforts.map(({ id, name }) => ({ id, name })),
+            ...(reasoning.defaultEffort === undefined ? {} : { defaultEffort: reasoning.defaultEffort }),
+          };
+    } catch (err) {
+      this.logger?.debug(
+        'ModelResolver: failed to resolve reasoning efforts for ' + route.provider + '/' + route.model + ' : ' + (err instanceof Error ? err.message : String(err)),
+      );
+      return undefined;
+    }
+  }
+
 
   /**
    * 列出可用 provider 名称

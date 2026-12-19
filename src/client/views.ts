@@ -7,6 +7,7 @@
  */
 import { createElement, type ReactNode } from 'react';
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
+import { bindClass } from './styles.ts';
 import { BindPanelBody, QQ_BOT_LOGO_PATH, useBindState } from './bind-page.ts';
 import { ConfigPanel } from './config-panel.ts';
 
@@ -25,8 +26,8 @@ export function QQBotView(): ReactNode {
 
 /** 主面板页面：完整视图包一层滚动留白容器（plugins.detail.actions 的跳转目标） */
 export function QQBotPage(): ReactNode {
-  return createElement('div', { className: 'imqb-pluginPage' },
-    createElement('div', { className: 'imqb-pluginPageContent' },
+  return createElement('div', { className: bindClass('imqb-pluginPage') },
+    createElement('div', { className: bindClass('imqb-pluginPageContent') },
       createElement(QQBotView)),
   );
 }

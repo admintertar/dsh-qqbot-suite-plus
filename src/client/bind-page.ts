@@ -18,7 +18,7 @@ import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { rpcCall } from './rpc.ts';
 import { PLUGIN_VERSION } from './plugin-version.ts';
 import { getBindSnapshot, recheckBindState, subscribeBindStore, type BindSnapshot } from './store.ts';
-import { useBindPanelStyles } from './styles.ts';
+import { bindClass, useBindPanelStyles } from './styles.ts';
 
 /**
  * 绑定状态订阅：全部展示位共享 store 的单一轮询器（引用计数，首个订阅
@@ -81,21 +81,21 @@ function ManualForm({ initialAppId, recheck, onCancel }: { initialAppId?: string
   }, busy ? '正在保存…' : onCancel ? '保存凭据' : '保存');
 
   const content = result !== null && result.ok
-    ? createElement('div', { className: 'imqb-status', role: 'status' },
-      createElement('div', { className: 'imqb-status-row' },
-        createElement('div', { className: 'imqb-status-icon' }, '✅'),
-        createElement('div', { className: 'imqb-status-meta' },
-          createElement('p', { className: 'imqb-status-title' }, result.message ?? '凭据已保存'),
-          createElement('p', { className: 'imqb-status-sub' }, '插件将自动重载，连接结果可在左侧 QQ 导航底部查看'),
+    ? createElement('div', { className: bindClass('imqb-status'), role: 'status' },
+      createElement('div', { className: bindClass('imqb-status-row') },
+        createElement('div', { className: bindClass('imqb-status-icon') }, '✅'),
+        createElement('div', { className: bindClass('imqb-status-meta') },
+          createElement('p', { className: bindClass('imqb-status-title') }, result.message ?? '凭据已保存'),
+          createElement('p', { className: bindClass('imqb-status-sub') }, '插件将自动重载，连接结果可在左侧 QQ 导航底部查看'),
         ),
         createElement(Button, { type: 'button', variant: 'ghost', size: 'sm', onClick: recheck }, '刷新状态'),
       ),
     )
     : createElement('form', {
-      id: formId, className: `imqb-form${onCancel ? ' imqb-form--credentials' : ''}`,
+      id: formId, className: bindClass('imqb-form', onCancel && 'imqb-form--credentials'),
       onSubmit: submit, 'aria-busy': busy,
     },
-    createElement('label', { className: 'imqb-field' },
+    createElement('label', { className: bindClass('imqb-field') },
       'AppID',
       createElement(Input, {
         value: appId, placeholder: 'QQ 机器人 AppID',
@@ -104,7 +104,7 @@ function ManualForm({ initialAppId, recheck, onCancel }: { initialAppId?: string
         autoComplete: 'off', spellCheck: false, required: true,
       }),
     ),
-    createElement('label', { className: 'imqb-field' },
+    createElement('label', { className: bindClass('imqb-field') },
       'AppSecret',
       createElement(Input, {
         type: 'password', value: appSecret,
@@ -116,7 +116,7 @@ function ManualForm({ initialAppId, recheck, onCancel }: { initialAppId?: string
       }),
     ),
     result !== null && !result.ok
-      ? createElement('p', { className: 'imqb-error', role: 'alert' }, result.error)
+      ? createElement('p', { className: bindClass('imqb-error'), role: 'alert' }, result.error)
       : null,
     onCancel ? null : saveButton,
   );
@@ -124,7 +124,7 @@ function ManualForm({ initialAppId, recheck, onCancel }: { initialAppId?: string
   if (!onCancel) return content;
   return createElement(Modal, {
     open: true, title: '更换凭据', closeLabel: '关闭更换凭据',
-    className: 'imqb-credentialsModal',
+    className: bindClass('imqb-credentialsModal'),
     description: '填写 QQ 机器人凭据，保存后将重新连接。已有 AppSecret 不会回显。',
     onClose: () => { if (!busy) onCancel(); },
     children: content,
@@ -145,16 +145,42 @@ export const QQ_BOT_LOGO_PATH =
 function QqBotIcon({ size = 28 }: { size?: number }): ReactNode {
   return createElement('svg', {
     width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
-    'aria-hidden': true, className: 'imqb-qqicon',
+    'aria-hidden': true, className: bindClass('imqb-qqicon'),
   },
     createElement('path', { d: QQ_BOT_LOGO_PATH, fill: 'currentColor' }),
   );
 }
+/** QQ 机器人官方 FAQ（账号卡片「常见问题」入口的跳转目标） */
+export const FAQ_URL = 'https://bot.q.qq.com/wiki/bot_FAQ/';
+
+/** 项目 issue 列表（账号卡片「意见反馈」入口的跳转目标） */
+export const ISSUES_URL = 'https://github.com/tencent-connect/dsh-qqbot/issues';
+
+/** 账号卡片首行元信息：版本、FAQ 与反馈入口。 */
+export function accountMetaRow(): ReactNode {
+  return createElement('p', { className: bindClass('imqb-version-row') },
+    PLUGIN_VERSION === 'unknown'
+      ? null
+      : createElement('span', {
+        title: `插件版本 ${PLUGIN_VERSION}`,
+        'aria-label': `插件版本 ${PLUGIN_VERSION}`,
+      }, `v${PLUGIN_VERSION}`),
+    createElement('a', {
+      href: FAQ_URL, target: '_blank', rel: 'noreferrer noopener',
+      className: bindClass('imqb-link'), title: '在新窗口打开常见问题',
+    }, '常见问题'),
+    createElement('a', {
+      href: ISSUES_URL, target: '_blank', rel: 'noreferrer noopener',
+      className: bindClass('imqb-link'), title: '在新窗口打开意见反馈（GitHub Issue）',
+    }, '意见反馈'),
+  );
+}
+
 /** 已绑定视图：回显 appId + 更换凭据 / 解绑入口 */
 export function ConnectionStatusRow({ connection, readError }: { connection?: BotConnectionInfo; readError: string | null }): ReactNode {
   if (connection === undefined) {
-    return createElement('div', { className: 'imqb-connection', role: 'status', 'aria-live': 'polite' },
-      createElement('p', { className: 'imqb-connection-detail' }, readError === null
+    return createElement('div', { className: bindClass('imqb-connection'), role: 'status', 'aria-live': 'polite' },
+      createElement('p', { className: bindClass('imqb-connection-detail') }, readError === null
         ? '当前运行时未提供连接详情'
         : '连接状态暂不可用，无法获取最新状态'));
   }
@@ -169,23 +195,23 @@ export function ConnectionStatusRow({ connection, readError }: { connection?: Bo
     ? new Date(value).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'medium' })
     : '时间未知';
 
-  return createElement('div', { className: 'imqb-connection', role: 'status', 'aria-live': 'polite' },
-    createElement('div', { className: `imqb-connection-state ${stateClass}` },
-      createElement('span', { className: 'imqb-connection-indicator', 'aria-hidden': true }),
+  return createElement('div', { className: bindClass('imqb-connection'), role: 'status', 'aria-live': 'polite' },
+    createElement('div', { className: bindClass('imqb-connection-state', stateClass) },
+      createElement('span', { className: bindClass('imqb-connection-indicator'), 'aria-hidden': true }),
       createElement('span', null, readError === null ? stateLabel : `上次读取：${stateLabel}`),
-      connection.ping === undefined ? null : createElement('span', { className: 'imqb-connection-ping' },
+      connection.ping === undefined ? null : createElement('span', { className: bindClass('imqb-connection-ping') },
         `${readError === null ? 'Ping' : '上次 Ping'} ${Math.round(connection.ping)} ms`)),
-    createElement('p', { className: 'imqb-connection-detail' }, `状态自 ${timestamp(connection.since)} 起`),
+    createElement('p', { className: bindClass('imqb-connection-detail') }, `状态自 ${timestamp(connection.since)} 起`),
     readError !== null
-      ? createElement('p', { className: 'imqb-connection-detail' }, '无法获取最新连接状态，以上为上次读取结果')
+      ? createElement('p', { className: bindClass('imqb-connection-detail') }, '无法获取最新连接状态，以上为上次读取结果')
       : null,
     connection.lastHeartbeatAt === undefined ? null
-      : createElement('p', { className: 'imqb-connection-detail' },
+      : createElement('p', { className: bindClass('imqb-connection-detail') },
         `${readError === null ? '最后心跳' : '上次心跳'}：${timestamp(connection.lastHeartbeatAt)}`),
     connection.lastIssue === undefined ? null
-      : createElement('p', { className: 'imqb-connection-detail' },
+      : createElement('p', { className: bindClass('imqb-connection-detail') },
         `${connection.state === 'connected' ? '上次断连' : '最近连接问题'}（${timestamp(connection.lastIssue.at)}）：${connection.lastIssue.reason}`),
-    connection.action === 'rebind' ? createElement('p', { className: 'imqb-connection-action' },
+    connection.action === 'rebind' ? createElement('p', { className: bindClass('imqb-connection-action') },
       '凭据验证失败，请更换 AppID 或 AppSecret 后重新连接。') : null,
   );
 }
@@ -222,44 +248,38 @@ function BoundView({ appId, connection, readError, recheck }: {
   if (unbindResult?.ok === true) {
     // 非终态视图：解绑成功后正常由轮询收敛到 waiting；若 HMR 未
     // 触发（状态停留 bound），用户仍有「刷新状态」出口而不是死胡同
-    return createElement('div', { className: 'imqb-status' },
-      createElement('div', { className: 'imqb-status-row' },
-        createElement('div', { className: 'imqb-status-icon' }, '👋'),
-        createElement('div', { className: 'imqb-status-meta' },
-          createElement('p', { className: 'imqb-status-title' }, unbindResult.message),
+    return createElement('div', { className: bindClass('imqb-status') },
+      createElement('div', { className: bindClass('imqb-status-row') },
+        createElement('div', { className: bindClass('imqb-status-icon') }, '👋'),
+        createElement('div', { className: bindClass('imqb-status-meta') },
+          createElement('p', { className: bindClass('imqb-status-title') }, unbindResult.message),
         ),
         createElement(Button, { type: 'button', variant: 'ghost', size: 'sm', onClick: recheck }, '刷新状态'),
       ),
     );
   }
 
-  return createElement('div', { className: 'imqb-status' },
-    createElement('div', { className: 'imqb-account' },
+  return createElement('div', { className: bindClass('imqb-status') },
+    createElement('div', { className: bindClass('imqb-account') },
       // 版本独占卡片第一行、靠右（不与标题同排）
-      PLUGIN_VERSION === 'unknown'
-        ? null
-        : createElement('p', {
-          className: 'imqb-version-row',
-          title: `插件版本 ${PLUGIN_VERSION}`,
-          'aria-label': `插件版本 ${PLUGIN_VERSION}`,
-        }, `v${PLUGIN_VERSION}`),
-      createElement('div', { className: 'imqb-status-row' },
+      accountMetaRow(),
+      createElement('div', { className: bindClass('imqb-status-row') },
         createElement(QqBotIcon, { size: 28 }),
-        createElement('div', { className: 'imqb-status-meta' },
-          createElement('p', { className: 'imqb-status-title' }, '凭据已保存'),
-          createElement('p', { className: 'imqb-status-sub imqb-mono' }, `AppID ${appId}`),
+        createElement('div', { className: bindClass('imqb-status-meta') },
+          createElement('p', { className: bindClass('imqb-status-title') }, '凭据已保存'),
+          createElement('p', { className: bindClass('imqb-status-sub imqb-mono') }, `AppID ${appId}`),
         ),
       ),
-      createElement('div', { className: 'imqb-status-actions' },
+      createElement('div', { className: bindClass('imqb-status-actions') },
         createElement(Button, { type: 'button', variant: 'outline', size: 'sm', disabled: busy, onClick: () => { setEditing(true); } }, '更换凭据'),
-        createElement(Button, { type: 'button', variant: 'outline', size: 'sm', className: 'imqb-danger', disabled: busy, onClick: () => setConfirmUnbind(true) }, busy ? '正在解绑…' : '解绑'),
+        createElement(Button, { type: 'button', variant: 'outline', size: 'sm', className: bindClass('imqb-danger'), disabled: busy, onClick: () => setConfirmUnbind(true) }, busy ? '正在解绑…' : '解绑'),
       ),
     ),
     createElement(ConnectionStatusRow, { connection, readError }),
     unbindResult !== null && !unbindResult.ok
-      ? createElement('p', { className: 'imqb-error', role: 'alert' }, unbindResult.message) : null,
+      ? createElement('p', { className: bindClass('imqb-error'), role: 'alert' }, unbindResult.message) : null,
     editing ? createElement(ManualForm, { initialAppId: appId, recheck, onCancel: () => setEditing(false) }) : null,
-    createElement(Modal, { open: confirmUnbind, onClose: () => setConfirmUnbind(false), title: '解绑 QQ 机器人', closeLabel: '关闭', description: '清除本机保存的 QQ 凭据并重载连接，随后进入扫码绑定。会话历史保留；此操作不会移出 QQ 群或删除平台侧关系。', footer: createElement('div', { className: 'imqb-row' }, createElement(Button, { variant: 'ghost', size: 'sm', onClick: () => setConfirmUnbind(false) }, '取消'), createElement(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: unbind }, '确认解绑')) }),
+    createElement(Modal, { open: confirmUnbind, onClose: () => setConfirmUnbind(false), title: '解绑 QQ 机器人', closeLabel: '关闭', description: '清除本机保存的 QQ 凭据并重载连接，随后进入扫码绑定。会话历史保留；此操作不会移出 QQ 群或删除平台侧关系。', footer: createElement('div', { className: bindClass('imqb-row') }, createElement(Button, { variant: 'ghost', size: 'sm', onClick: () => setConfirmUnbind(false) }, '取消'), createElement(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: unbind }, '确认解绑')) }),
   );
 }
 
@@ -279,25 +299,25 @@ function UnboundView({ state, recheck }: { state: Extract<BindStateWire, { phase
   }, [busy, recheck]);
 
   if (mode === 'manual') {
-    return createElement('div', { className: 'imqb-panel' },
-      createElement('p', { className: 'imqb-title' }, '手动填写凭据'),
+    return createElement('div', { className: bindClass('imqb-panel') },
+      createElement('p', { className: bindClass('imqb-title') }, '手动填写凭据'),
       createElement(ManualForm, { recheck }),
       createElement(Button, { variant: 'ghost', size: 'sm', onClick: () => { setMode('qr'); } }, '改用扫码绑定'),
     );
   }
 
-  return createElement('div', { className: 'imqb-panel' },
+  return createElement('div', { className: bindClass('imqb-panel') },
     state.qrSvg === undefined
       ? null
-      : createElement('img', { src: state.qrSvg, alt: 'QQ 扫码二维码', width: 220, height: 220, className: 'imqb-qr' }),
-    createElement('p', { className: 'imqb-title' }, '扫码绑定 QQ 机器人'),
-    createElement('p', { className: 'imqb-hint' }, '使用手机 QQ 扫描二维码完成绑定'),
-    createElement('a', { href: state.url, target: '_blank', rel: 'noreferrer noopener', className: 'imqb-link' }, '二维码显示异常？在浏览器中打开'),
-    createElement('div', { className: 'imqb-row' },
+      : createElement('img', { src: state.qrSvg, alt: 'QQ 扫码二维码', width: 220, height: 220, className: bindClass('imqb-qr') }),
+    createElement('p', { className: bindClass('imqb-title') }, '扫码绑定 QQ 机器人'),
+    createElement('p', { className: bindClass('imqb-hint') }, '使用手机 QQ 扫描二维码完成绑定'),
+    createElement('a', { href: state.url, target: '_blank', rel: 'noreferrer noopener', className: bindClass('imqb-link') }, '二维码显示异常？在浏览器中打开'),
+    createElement('div', { className: bindClass('imqb-row') },
       createElement(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: refresh }, busy ? '正在刷新…' : '刷新二维码'),
       createElement(Button, { variant: 'outline', size: 'sm', onClick: () => { setMode('manual'); } }, '手动填写'),
     ),
-    error ? createElement('p', { className: 'imqb-error', role: 'alert' }, error) : null,
+    error ? createElement('p', { className: bindClass('imqb-error'), role: 'alert' }, error) : null,
   );
 }
 
@@ -313,11 +333,11 @@ function FailedView({ reason, recheck }: { reason: string; recheck: () => void }
       .catch((cause: unknown) => { setError(cause instanceof Error ? cause.message : '刷新失败，请重试'); })
       .finally(() => { setBusy(false); });
   };
-  return createElement('div', { className: 'imqb-panel' },
-    createElement('p', { className: 'imqb-title' }, '绑定失败'),
-    createElement('p', { className: 'imqb-hint' }, reason),
+  return createElement('div', { className: bindClass('imqb-panel') },
+    createElement('p', { className: bindClass('imqb-title') }, '绑定失败'),
+    createElement('p', { className: bindClass('imqb-hint') }, reason),
     createElement(Button, { type: 'button', variant: 'primary', size: 'sm', disabled: busy, onClick: retry }, busy ? '正在刷新…' : '重新获取二维码'),
-    error ? createElement('p', { className: 'imqb-error', role: 'alert' }, error) : null,
+    error ? createElement('p', { className: bindClass('imqb-error'), role: 'alert' }, error) : null,
   );
 }
 
@@ -339,16 +359,16 @@ export function BindPanelBody(): ReactNode {
   }, [state]);
 
   if (gone) {
-    return createElement('div', { className: 'imqb-panel' },
-      createElement('div', { className: 'imqb-icon' }, '❔'),
-      createElement('p', { className: 'imqb-hint' }, '插件未启用，或当前版本不支持端内配置'),
+    return createElement('div', { className: bindClass('imqb-panel') },
+      createElement('div', { className: bindClass('imqb-icon') }, '❔'),
+      createElement('p', { className: bindClass('imqb-hint') }, '插件未启用，或当前版本不支持端内配置'),
       createElement(Button, { variant: 'outline', size: 'sm', onClick: recheck }, '重新读取绑定状态'),
     );
   }
 
   if (state === null || state.phase === 'starting') {
-    return createElement('div', { className: 'imqb-panel' },
-      createElement('p', { className: error ? 'imqb-error' : 'imqb-hint', role: 'status' }, error ?? '正在获取绑定状态…'),
+    return createElement('div', { className: bindClass('imqb-panel') },
+      createElement('p', { className: bindClass(error ? 'imqb-error' : 'imqb-hint'), role: 'status' }, error ?? '正在获取绑定状态…'),
       error ? createElement(Button, { variant: 'outline', size: 'sm', onClick: recheck }, '重试读取绑定状态') : null,
     );
   }
@@ -356,22 +376,22 @@ export function BindPanelBody(): ReactNode {
   if (state.phase === 'saving') {
     // 扫码路径：保留二维码做模糊过渡（手动填写路径无二维码，用紧凑态）
     if (lastQr !== null) {
-      return createElement('div', { className: 'imqb-panel' },
-        createElement('div', { className: 'imqb-scanned' },
-          createElement('img', { src: lastQr, alt: 'QQ 扫码二维码', width: 220, height: 220, className: 'imqb-scanned-qr' }),
-          createElement('div', { className: 'imqb-scanned-veil' },
-            createElement('p', { className: 'imqb-scanned-title' }, '✅ 扫码成功'),
-            createElement('p', { className: 'imqb-scanned-sub' }, '正在保存凭据…'),
+      return createElement('div', { className: bindClass('imqb-panel') },
+        createElement('div', { className: bindClass('imqb-scanned') },
+          createElement('img', { src: lastQr, alt: 'QQ 扫码二维码', width: 220, height: 220, className: bindClass('imqb-scanned-qr') }),
+          createElement('div', { className: bindClass('imqb-scanned-veil') },
+            createElement('p', { className: bindClass('imqb-scanned-title') }, '✅ 扫码成功'),
+            createElement('p', { className: bindClass('imqb-scanned-sub') }, '正在保存凭据…'),
           ),
         ),
       );
     }
-    return createElement('div', { className: 'imqb-status' },
-      createElement('div', { className: 'imqb-status-row' },
-        createElement('div', { className: 'imqb-status-icon' }, '🎉'),
-        createElement('div', { className: 'imqb-status-meta' },
-          createElement('p', { className: 'imqb-status-title' }, '扫码成功'),
-          createElement('p', { className: 'imqb-status-sub' }, '凭据已保存，正在重新加载连接'),
+    return createElement('div', { className: bindClass('imqb-status') },
+      createElement('div', { className: bindClass('imqb-status-row') },
+        createElement('div', { className: bindClass('imqb-status-icon') }, '🎉'),
+        createElement('div', { className: bindClass('imqb-status-meta') },
+          createElement('p', { className: bindClass('imqb-status-title') }, '扫码成功'),
+          createElement('p', { className: bindClass('imqb-status-sub') }, '凭据已保存，正在重新加载连接'),
         ),
       ),
     );

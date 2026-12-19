@@ -37,7 +37,7 @@ Open **Settings → DSH QQ Bot Suite** and bind the account under 基本设置 (
 | `groupPersonaId` | string | `''` | Persona ID selected for group chats |
 | `textChunkLimit` | number | `4500` | Max chars per message |
 | `streaming` | boolean | `true` | Enable streaming output (always disabled in groups) |
-| `sessionIdleTimeout` | number | `1800000` | Session idle timeout (ms), default 30 min; `<=0` disables eviction |
+| `sessionIdleTimeout` | number | `0` | Session idle timeout (ms), disabled by default and left to host lifecycle; `<=0` disables eviction |
 | `processingTimeoutMs` | number | `1800000` | Processing timeout (ms), aborts the current turn; `<=0` disables it |
 | `maxQueue` | number | `20` | Max concurrent queue length (merge-buffer cap in queue mode) |
 | `messageHandlingMode` | `queue`/`interrupt` | `queue` | How new messages are handled while a task is running |

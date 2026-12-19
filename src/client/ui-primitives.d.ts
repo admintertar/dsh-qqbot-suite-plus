@@ -10,6 +10,7 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
   import type {
     ButtonHTMLAttributes,
     ForwardRefExoticComponent,
+    HTMLAttributes,
     InputHTMLAttributes,
     KeyboardEventHandler,
     NamedExoticComponent,
@@ -91,6 +92,13 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
 
   export function Menu(props: MenuProps): ReactElement;
 
+  export interface MenuSurfaceProps extends HTMLAttributes<HTMLDivElement> {
+    compact?: boolean;
+    phase?: 'enter' | 'dismiss' | 'replace';
+  }
+
+  export const MenuSurface: ForwardRefExoticComponent<MenuSurfaceProps & RefAttributes<HTMLDivElement>>;
+
   export interface SwitchProps {
     checked: boolean;
     onChange: (next: boolean) => void;
@@ -120,6 +128,22 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
   }
 
   export function SegmentedControl<Value extends string>(props: SegmentedControlProps<Value>): ReactElement;
+
+  export interface SegmentedTab<Value extends string = string> {
+    value: Value;
+    label: ReactNode;
+    id: string;
+    panelId: string;
+  }
+
+  export function SegmentedTabs<Value extends string>(props: {
+    items: readonly [SegmentedTab<Value>, ...SegmentedTab<Value>[]];
+    value: Value;
+    onChange: (value: Value) => void;
+    label: string;
+    className?: string;
+    size?: 'sm' | 'md';
+  }): ReactNode;
 
   export interface DisclosureRowProps {
     icon: ReactNode;
@@ -156,4 +180,9 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
   export const IconCopyOutlineRegular: Icon;
   export const IconDownloadOutlineRegular: Icon;
   export const IconPlusOutlineRegular: Icon;
+}
+
+declare module 'react-dom' {
+  import type { ReactNode } from 'react';
+  export function createPortal(children: ReactNode, container: Element | DocumentFragment, key?: string | null): ReactNode;
 }

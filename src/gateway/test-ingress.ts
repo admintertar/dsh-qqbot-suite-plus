@@ -241,8 +241,8 @@ async function injectRequest(
   }
   const sharedGroupCapture = groupCapture ?? [];
   const syntheticAgents = new Set<DshAgent>();
-  const previousModel = resumed.agent.model?.current();
-  if (resumed.agent.model) resumed.agent.model.select(effectiveModel);
+  const previousModel = resumed.agent.model?.current?.();
+  if (resumed.agent.model?.select) resumed.agent.model.select(effectiveModel);
   try {
   for (const [index, input] of request.messages.entries()) {
     const messageId = `${TEST_MESSAGE_PREFIX}${request.requestId}-${index}`;
@@ -317,7 +317,7 @@ async function injectRequest(
     try { await drainMediaTasks(); }
     finally {
       for (const agent of syntheticAgents) endSyntheticTest(agent);
-      if (previousModel) resumed.agent.model?.select(previousModel);
+      if (previousModel) resumed.agent.model?.select?.(previousModel);
       if (ownsCapture) activeSyntheticGroups.delete(request.groupId);
     }
   }
